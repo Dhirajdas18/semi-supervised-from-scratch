@@ -60,3 +60,20 @@ def test_self_training_scores_only():
     assert sum(n for n, _ in a["pseudo_acc_by_iter"]) == (st.labeled_iter_ > 0).sum()
     wrong = ((st.labeled_iter_ > 0) & (st.transduction_ != Y)).sum()
     assert sum(w for _, w in a["pseudo_acc_by_iter"]) == wrong
+
+
+def test_propagation_scores_only():
+    idx = data.draw(4)
+    rest = np.setdiff1d(np.arange(len(Y)), idx)
+    y2 = Y.copy()
+    y2[rest] = np.random.default_rng(0).permutation(y2[rest])
+    a = evaluate.propagation(4, X=X, y=Y)
+    b = evaluate.propagation(4, X=X, y=y2)
+    assert (a["model"].transduction_ == b["model"].transduction_).all()
+    assert a["acc"] != b["acc"] and a["closed_acc"] != b["closed_acc"]
+    assert a["floor_acc"] == evaluate.floor(4, X=X, y=Y)["acc"]
+    lp = a["model"]
+    assert a["acc"] == (lp.transduction_[rest] == Y[rest]).mean()
+    assert a["n_iter"] == lp.n_iter_ and a["converged"] == lp.converged_
+    assert a["unreachable"] == lp.unreachable_.sum()
+    assert 0.5 < a["closed_acc"] <= 1

@@ -5,7 +5,8 @@ The hidden labels of the 1,747 unlabelled pictures are used for one thing: the s
 
 import numpy as np
 
-from ss import data
+from ss import data, graph
+from ss.propagation import LabelPropagation, closed_form
 from ss.selftrain import SelfTraining
 from ss.softmax import Softmax
 
@@ -49,6 +50,34 @@ def self_training(seed: int, criterion: str = "threshold", X=None, y=None, **kw)
         "termination": st.termination_condition_,
         "floor_acc": floor(seed, X=X, y=y)["acc"],
         "model": st,
+    }
+
+
+def propagation(seed: int, kernel: str = "knn", X=None, y=None, **kw) -> dict:
+    """Spread the seed's 50 labels along the graph; score the iteration and the closed form.
+
+    The fit sees -1 for every hidden label; the hidden labels are read only after it, to score.
+    """
+    if X is None:
+        X, y = data.load()
+    idx = data.draw(seed, n_total=len(y))
+    rest = np.setdiff1d(np.arange(len(y)), idx)
+    partial = np.full(len(y), -1)
+    partial[idx] = y[idx]
+    lp = LabelPropagation(kernel=kernel, **kw)
+    W = graph.rbf(X, lp.gamma) if kernel == "rbf" else graph.knn(X, lp.n_neighbors)
+    T = graph.transition(W)
+    lp.fit_graph(T, partial)
+    # unreachable rows are all zero, so argmax gives classes_[0], as in the iteration
+    closed = lp.classes_[closed_form(T, partial).argmax(axis=1)]
+    return {
+        "acc": float((lp.transduction_[rest] == y[rest]).mean()),
+        "closed_acc": float((closed[rest] == y[rest]).mean()),
+        "n_iter": lp.n_iter_,
+        "converged": lp.converged_,
+        "unreachable": int(lp.unreachable_.sum()),
+        "floor_acc": floor(seed, X=X, y=y)["acc"],
+        "model": lp,
     }
 
 
