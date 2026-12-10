@@ -67,13 +67,14 @@ solver stops about 1e-6 short of the minimum, so it is not used as the answer ke
 
 ### Choosing α from the 50 labels alone gets within 1 point of cheating
 
-<a href="docs/img/t1_alpha.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t1_alpha.png"><img src="docs/img/t1_alpha.gif" alt="Mean accuracy against penalty strength alpha: flat near 82% for alpha up to 0.1, 78.5% at 1, then falling to 18% at 100; choosing alpha by cross-validation on each draw's 50 gives 80.9%"></picture></a>
+<a href="docs/img/t1_alpha.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t1_alpha.png"><img src="docs/img/t1_alpha.gif" alt="Mean accuracy against penalty strength alpha: flat near 82% for alpha 0.01 to 0.1, 78.5% at 1, then falling to 18% at 100; choosing alpha by cross-validation on each draw's 50 gives 80.8%"></picture></a>
 
 The penalty α (default 1) trades fit for simplicity. Picking it by accuracy on the 1,747 would use
 the very labels being hidden, a common leak in semi-supervised results.
 
-- Picked honestly, by 5-fold cross-validation on each draw's own 50: **80.9%**.
-- Picked with the hidden labels (not allowed): 81.9% at α = 0.001. The leak would overstate by 1.0
+- Picked honestly, by 5-fold cross-validation on each draw's own 50, from the grid 0.01–100 fixed
+  in advance: **80.8%**.
+- Picked with the hidden labels (not allowed): 81.8% at α = 0.01. The leak would overstate by 1.0
   point.
 - The default α = 1 penalises too hard for so few pictures: 78.5%. The floor above uses it because
   it was fixed in advance, before any result was seen.

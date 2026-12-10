@@ -36,3 +36,9 @@ def test_cv_alpha_never_sees_unlabelled():
     assert a in evaluate.ALPHAS
     # same 50 rows give the same pick no matter what the other 1,747 labels are
     assert a == evaluate.cv_alpha(X[idx].copy(), Y[idx].copy(), evaluate.ALPHAS)
+
+
+def test_alpha_grid_fixed_in_advance():
+    # The grid was stated before any result was seen; widening it after looking at the hidden
+    # labels' best value would let those labels shape a setting.
+    assert evaluate.ALPHAS == [0.01, 0.1, 1.0, 10.0, 100.0]

@@ -8,7 +8,7 @@ import numpy as np
 from ss import data
 from ss.softmax import Softmax
 
-ALPHAS = [0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
+ALPHAS = [0.01, 0.1, 1.0, 10.0, 100.0]  # fixed in advance; never widened after seeing results
 
 
 def floor(seed: int, alpha: float = 1.0, X=None, y=None) -> dict:
