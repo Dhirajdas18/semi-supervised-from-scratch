@@ -42,3 +42,21 @@ def test_alpha_grid_fixed_in_advance():
     # The grid was stated before any result was seen; widening it after looking at the hidden
     # labels' best value would let those labels shape a setting.
     assert evaluate.ALPHAS == [0.01, 0.1, 1.0, 10.0, 100.0]
+
+
+def test_self_training_scores_only():
+    idx = data.draw(4)
+    rest = np.setdiff1d(np.arange(len(Y)), idx)
+    y2 = Y.copy()
+    y2[rest] = np.random.default_rng(0).permutation(y2[rest])
+    a = evaluate.self_training(4, X=X, y=Y)
+    b = evaluate.self_training(4, X=X, y=y2)
+    assert (a["model"].transduction_ == b["model"].transduction_).all()
+    assert a["acc"] != b["acc"]  # only the score uses the hidden labels
+    assert a["floor_acc"] == evaluate.floor(4, X=X, y=Y)["acc"]
+    st = a["model"]
+    assert a["n_iter"] == st.n_iter_ and a["termination"] == st.termination_condition_
+    assert len(a["pseudo_acc_by_iter"]) == st.n_iter_
+    assert sum(n for n, _ in a["pseudo_acc_by_iter"]) == (st.labeled_iter_ > 0).sum()
+    wrong = ((st.labeled_iter_ > 0) & (st.transduction_ != Y)).sum()
+    assert sum(w for _, w in a["pseudo_acc_by_iter"]) == wrong

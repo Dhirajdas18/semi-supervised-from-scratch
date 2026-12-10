@@ -6,6 +6,7 @@ The hidden labels of the 1,747 unlabelled pictures are used for one thing: the s
 import numpy as np
 
 from ss import data
+from ss.selftrain import SelfTraining
 from ss.softmax import Softmax
 
 ALPHAS = [0.01, 0.1, 1.0, 10.0, 100.0]  # fixed in advance; never widened after seeing results
@@ -22,6 +23,32 @@ def floor(seed: int, alpha: float = 1.0, X=None, y=None) -> dict:
         "acc": float((model.predict(X[rest]) == y[rest]).mean()),
         "missing_classes": int(10 - len(model.classes_)),
         "model": model,
+    }
+
+
+def self_training(seed: int, criterion: str = "threshold", X=None, y=None, **kw) -> dict:
+    """Self-train from the seed's 50 labels; score the final model and each round's pseudo-labels.
+
+    The fit sees -1 for every hidden label; the hidden labels are read only after it, to score.
+    """
+    if X is None:
+        X, y = data.load()
+    idx = data.draw(seed, n_total=len(y))
+    rest = np.setdiff1d(np.arange(len(y)), idx)
+    partial = np.full(len(y), -1)
+    partial[idx] = y[idx]
+    st = SelfTraining(criterion=criterion, **kw).fit(X, partial)
+    wrong = st.transduction_ != y
+    return {
+        "acc": float((st.predict(X[rest]) == y[rest]).mean()),
+        "pseudo_acc_by_iter": [
+            (int((st.labeled_iter_ == r).sum()), int(((st.labeled_iter_ == r) & wrong).sum()))
+            for r in range(1, st.n_iter_ + 1)
+        ],
+        "n_iter": st.n_iter_,
+        "termination": st.termination_condition_,
+        "floor_acc": floor(seed, X=X, y=y)["acc"],
+        "model": st,
     }
 
 
