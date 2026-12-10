@@ -92,3 +92,23 @@ def test_newton_survives_near_separable_fold():
     m = Softmax(alpha=0.01).fit(X_ALL[train], Y_ALL[train])
     assert m.n_iter_ < m.max_iter
     _compare(X_ALL[train], Y_ALL[train], 0.01)
+
+
+@pytest.mark.parametrize("alpha", [0.0, -1.0])
+def test_alpha_must_be_positive(alpha):
+    # alpha = 0 leaves the Hessian singular (adding one vector to every class's weights changes
+    # nothing), so Newton cannot run.
+    with pytest.raises(ValueError, match="alpha"):
+        Softmax(alpha=alpha)
+
+
+def test_warns_when_newton_hits_max_iter():
+    idx = data.draw(0)
+    with pytest.warns(RuntimeWarning, match="max_iter"):
+        Softmax(max_iter=2).fit(X_ALL[idx], Y_ALL[idx])
+
+
+def test_one_dimensional_x_gets_its_own_message():
+    m = Softmax().fit(X_ALL[:50], Y_ALL[:50])
+    with pytest.raises(ValueError, match="2-D"):
+        m.predict(X_ALL[0])

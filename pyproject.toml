@@ -10,6 +10,7 @@ dependencies = [
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
+    "scikit-learn>=1.10.0",
 ]
 
 [project.scripts]
@@ -19,7 +20,6 @@ ss = "ss.cli:main"
 dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
-    "scikit-learn>=1.10.0",
 ]
 
 [build-system]

@@ -5,6 +5,8 @@ Objective (the same one scikit-learn's LogisticRegression minimises):
 with p = softmax(X W^T + b). W has one row per class, b one entry per class.
 """
 
+import warnings
+
 import numpy as np
 
 
@@ -62,6 +64,8 @@ class Softmax:
     """
 
     def __init__(self, alpha=1.0, solver="newton", tol=1e-10, max_iter=100, lr=0.5):
+        if not alpha > 0:  # alpha = 0 leaves the Hessian singular: Newton cannot run
+            raise ValueError(f"alpha must be > 0, got {alpha}")
         if solver not in ("newton", "gd"):
             raise ValueError(f"unknown solver {solver!r}")
         self.alpha, self.solver, self.tol, self.max_iter, self.lr = alpha, solver, tol, max_iter, lr
@@ -99,15 +103,22 @@ class Softmax:
                     if not judge or f2 <= f + 1e-4 * t * (g @ step) or t < 1e-10:
                         break
                     t /= 2
+                if judge and f2 > f:  # even a 1e-10 step raises the loss: stop where we are
+                    break
                 W, b, f = W2, b2, f2
             self.history_.append(f)
             self.n_iter_ += 1
+        if self.solver == "newton" and self.n_iter_ == self.max_iter:
+            warnings.warn(f"Newton stopped at max_iter={self.max_iter} before the gradient fell "
+                          f"below tol={self.tol}", RuntimeWarning, stacklevel=2)
         self.coef_, self.intercept_ = W, b - b.mean()
         return self
 
     def predict_proba(self, X):
         X = np.asarray(X, float)
-        if X.ndim != 2 or X.shape[1] != self.coef_.shape[1]:
+        if X.ndim != 2:
+            raise ValueError(f"X must be 2-D (pictures × features), got {X.ndim}-D")
+        if X.shape[1] != self.coef_.shape[1]:
             raise ValueError(f"X has {X.shape[-1]} columns; the model was fitted on "
                              f"{self.coef_.shape[1]}")
         return softmax(X @ self.coef_.T + self.intercept_)

@@ -102,6 +102,7 @@ function show(i) {
 
 function refit() {
   const idx = [...labelled];
+  random1.disabled = idx.length === n;
   if (idx.length === 0) {
     guess = null;
   } else {
@@ -114,6 +115,11 @@ function refit() {
   if (guess === null) {
     readout.textContent = `No labels yet. ${ref}`;
   } else {
+    if (rest.length === 0) {
+      readout.textContent = `All ${n.toLocaleString()} pictures labelled: nothing left to guess. ${ref}`;
+      show(focus);
+      return;
+    }
     const right = rest.filter((i) => guess[i] === data.y[i]).length;
     const digits = new Set(idx.map((i) => data.y[i])).size;
     readout.textContent = `${idx.length} labelled (${digits} of 10 digits). Right on ${right.toLocaleString()} of the ${rest.length.toLocaleString()} others: ${pct(right / rest.length)}. ${ref}`;
@@ -121,10 +127,20 @@ function refit() {
   show(focus);
 }
 
+let pending = false; // one refit at a time: clicks during a fit are folded into the next one
+
 function change(fn) {
   fn();
+  draw();
+  if (pending) return;
+  pending = true;
   readout.textContent = "Fitting…";
-  requestAnimationFrame(() => setTimeout(refit)); // let "Fitting…" paint before the work
+  requestAnimationFrame(() =>
+    setTimeout(() => {
+      pending = false;
+      refit();
+    }),
+  ); // let "Fitting…" paint before the work
 }
 
 function toggle(i) {
@@ -135,7 +151,7 @@ function toggle(i) {
 
 function randomUnlabelled() {
   const rest = [...Array(n).keys()].filter((i) => !labelled.has(i));
-  return rest[Math.floor(Math.random() * rest.length)];
+  return rest.length ? rest[Math.floor(Math.random() * rest.length)] : null;
 }
 
 map.addEventListener("pointermove", (e) => {
@@ -170,8 +186,13 @@ document.getElementById("random50").addEventListener("click", () =>
     while (labelled.size < 50) labelled.add(randomUnlabelled());
   }),
 );
-document.getElementById("random1").addEventListener("click", () => change(() => labelled.add(randomUnlabelled())));
+const random1 = document.getElementById("random1");
+random1.addEventListener("click", () => {
+  const i = randomUnlabelled();
+  if (i !== null) change(() => labelled.add(i));
+});
 document.getElementById("clear").addEventListener("click", () => change(() => labelled.clear()));
 
 new ResizeObserver(resize).observe(map);
 refit();
+for (const b of document.querySelectorAll(".buttons button")) b.disabled = false; // data loaded

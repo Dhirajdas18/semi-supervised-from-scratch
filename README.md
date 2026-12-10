@@ -107,8 +107,8 @@ model.predict(X), model.predict_proba(X)
 | `ss/report.py`, `ss/cli.py` | `ss report <topic>`: charts and the numbers behind them in `docs/data/` |
 | `site/softmax.js` | The same Newton fit in JavaScript for the live lab, tested against the Python model through Node |
 
-- **NumPy only in model code.** scikit-learn is a development dependency: answer-key tests,
-  comparison dots in charts, and loading the digits.
+- **NumPy only in model code.** scikit-learn is installed only to load the digits, and is used
+  otherwise in answer-key tests and comparison dots in charts.
 - **The lab's map is for display only.** It is a 2-D principal-component projection; every model
   works on the 64 pixels.
 - **Clarity over speed.** Newton builds the full Hessian (650 × 650 for ten digits), fine at this size.
