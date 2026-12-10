@@ -465,6 +465,10 @@ def topic3(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS, gam
     X, y = data.load()
     max_iter = 1000
     runs, curves, diffs = {}, {}, {}
+    from ss import graph
+
+    d2 = graph.sq_dists(X)
+    agree = []  # RBF: share of the 1,747 given the label of their single nearest labelled picture
     for kernel in KERNELS:
         runs[kernel], acc_by_round, diffs[kernel] = [], [], []
         for s in seeds:
@@ -476,10 +480,17 @@ def topic3(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS, gam
             a = [float((h[hidden] == y[hidden]).mean()) for h in lp.history_]
             acc_by_round.append(a + [a[-1]] * (max_iter - len(a)))  # settled: answer stays put
             diffs[kernel].append(lp.diffs_)
+            if kernel == "rbf":
+                idx = data.draw(s)
+                nearest = y[idx][d2[:, idx].argmin(axis=1)]
+                agree.append(float((lp.transduction_[hidden] == nearest[hidden]).mean()))
             lp.history_ = None  # 1,000 x 1,797 labels per run; not needed past here
             runs[kernel].append(r)
         curves[kernel] = np.mean(acc_by_round, axis=0)
     result = {kernel: _prop_summary(rs) for kernel, rs in runs.items()}
+    for kernel in KERNELS:
+        result[kernel]["acc_by_round"] = [float(v) for v in curves[kernel]]
+    result["rbf"]["nearest_label_agree"] = {"min": min(agree), "mean": float(np.mean(agree))}
 
     def mean_acc(kernel, **kw):
         return float(np.mean([evaluate.propagation(s, kernel, X=X, y=y, **kw)["acc"]
