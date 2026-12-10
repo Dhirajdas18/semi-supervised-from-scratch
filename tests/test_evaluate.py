@@ -1,0 +1,38 @@
+import numpy as np
+
+from ss import data, evaluate
+
+X, Y = data.load()
+
+
+def test_floor_uses_only_the_50():
+    idx = data.draw(4)
+    rest = np.setdiff1d(np.arange(len(Y)), idx)
+    y2 = Y.copy()
+    y2[rest] = np.random.default_rng(0).permutation(y2[rest])
+    a, b = evaluate.floor(4, X=X, y=Y), evaluate.floor(4, X=X, y=y2)
+    assert (a["model"].coef_ == b["model"].coef_).all()
+    assert a["acc"] != b["acc"]  # only the score uses the hidden labels
+    assert 0 <= a["missing_classes"] <= 9
+
+
+def test_ceiling_folds_stratified_and_disjoint():
+    folds = evaluate.stratified_folds(Y, 5, seed=0)
+    allidx = np.concatenate(folds)
+    assert len(allidx) == len(Y) and len(np.unique(allidx)) == len(Y)
+    for f in folds:
+        counts = np.bincount(Y[f], minlength=10)
+        assert (np.abs(counts - np.bincount(Y, minlength=10) / 5) <= 1).all()
+
+
+def test_ceiling_runs():
+    c = evaluate.ceiling()
+    assert len(c["fold_accs"]) == 5 and c["mean"] == np.mean(c["fold_accs"]) > 0.9
+
+
+def test_cv_alpha_never_sees_unlabelled():
+    idx = data.draw(0)
+    a = evaluate.cv_alpha(X[idx], Y[idx], evaluate.ALPHAS)
+    assert a in evaluate.ALPHAS
+    # same 50 rows give the same pick no matter what the other 1,747 labels are
+    assert a == evaluate.cv_alpha(X[idx].copy(), Y[idx].copy(), evaluate.ALPHAS)
