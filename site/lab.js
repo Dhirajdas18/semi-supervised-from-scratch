@@ -1,0 +1,177 @@
+import { fit, predict } from "./softmax.js";
+
+const map = document.getElementById("map");
+const ctx = map.getContext("2d");
+const digit = document.getElementById("digit").getContext("2d");
+const readout = document.getElementById("readout");
+const css = getComputedStyle(document.documentElement);
+const color = (name) => css.getPropertyValue(name).trim();
+
+const [data, t1] = await Promise.all(
+  ["data/digits_map.json", "data/t1.json"].map(async (u) => (await fetch(u)).json()),
+);
+const X = data.pixels.map((row) => row.map((v) => v / 16)); // same scaling as ss.data.load
+const n = X.length;
+const labelled = new Set();
+let guess = null; // predicted digit per picture, or null before any label
+let focus = null; // picture shown in the side panel
+let cursor = null; // keyboard cursor in canvas pixels
+let size = { w: 0, h: 0 };
+
+// Map coordinates to canvas pixels, with a margin so edge dots are not clipped.
+const xs = data.xy.map((p) => p[0]);
+const ys = data.xy.map((p) => p[1]);
+const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+const pos = (i) => {
+  const m = 14;
+  return [m + ((xs[i] - x0) / (x1 - x0)) * (size.w - 2 * m), m + ((y1 - ys[i]) / (y1 - y0)) * (size.h - 2 * m)];
+};
+
+function nearest(px, py, within = 14) {
+  let best = null;
+  let bd = within * within;
+  for (let i = 0; i < n; i++) {
+    const [x, y] = pos(i);
+    const d = (x - px) ** 2 + (y - py) ** 2;
+    if (d < bd) [best, bd] = [i, d];
+  }
+  return best;
+}
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const r = map.getBoundingClientRect();
+  size = { w: r.width, h: r.height };
+  map.width = Math.round(r.width * dpr);
+  map.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, size.w, size.h);
+  const none = "#b9c4ce";
+  for (let i = 0; i < n; i++) {
+    if (labelled.has(i)) continue;
+    const [x, y] = pos(i);
+    ctx.fillStyle = guess === null ? none : guess[i] === data.y[i] ? color("--c0") : color("--c1");
+    ctx.beginPath();
+    ctx.arc(x, y, 2.6, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+  ctx.font = '600 10px "Instrument Sans", system-ui, sans-serif';
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (const i of labelled) {
+    const [x, y] = pos(i);
+    ctx.fillStyle = color("--ink");
+    ctx.beginPath();
+    ctx.arc(x, y, 7, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.fillText(String(data.y[i]), x, y + 0.5);
+  }
+  if (focus !== null) {
+    const [x, y] = pos(focus);
+    ctx.strokeStyle = color("--ink");
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 10, 0, 2 * Math.PI);
+    ctx.stroke();
+  }
+  if (cursor) {
+    ctx.strokeStyle = color("--muted");
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cursor[0] - 6, cursor[1] - 6, 12, 12);
+  }
+}
+
+function show(i) {
+  focus = i;
+  const img = digit.createImageData(8, 8);
+  data.pixels[i ?? 0].forEach((v, j) => {
+    const g = i === null ? 255 : Math.round(255 - (v / 16) * (255 - 28)); // ink on white
+    img.data.set([g, g, g, 255], j * 4);
+  });
+  digit.putImageData(img, 0, 0);
+  document.getElementById("f-index").textContent = i === null ? "point at a dot" : `#${i}${labelled.has(i) ? " (labelled)" : ""}`;
+  document.getElementById("f-true").textContent = i === null ? "–" : data.y[i];
+  document.getElementById("f-guess").textContent = i === null || guess === null || labelled.has(i) ? "–" : guess[i];
+  draw();
+}
+
+function refit() {
+  const idx = [...labelled];
+  if (idx.length === 0) {
+    guess = null;
+  } else {
+    const model = fit(idx.map((i) => X[i]), idx.map((i) => data.y[i]), { alpha: 1 });
+    guess = predict(model, X);
+  }
+  const rest = [...Array(n).keys()].filter((i) => !labelled.has(i));
+  const pct = (v) => `${(100 * v).toFixed(1)}%`;
+  const ref = `For comparison: 50 random labels give ${pct(t1.floor.mean)} on average (${pct(t1.floor.min)} to ${pct(t1.floor.max)} over 20 draws); all 1,797 labels give ${pct(t1.ceiling.mean)}.`;
+  if (guess === null) {
+    readout.textContent = `No labels yet. ${ref}`;
+  } else {
+    const right = rest.filter((i) => guess[i] === data.y[i]).length;
+    const digits = new Set(idx.map((i) => data.y[i])).size;
+    readout.textContent = `${idx.length} labelled (${digits} of 10 digits). Right on ${right.toLocaleString()} of the ${rest.length.toLocaleString()} others: ${pct(right / rest.length)}. ${ref}`;
+  }
+  show(focus);
+}
+
+function change(fn) {
+  fn();
+  readout.textContent = "Fitting…";
+  requestAnimationFrame(() => setTimeout(refit)); // let "Fitting…" paint before the work
+}
+
+function toggle(i) {
+  if (i === null) return;
+  change(() => (labelled.has(i) ? labelled.delete(i) : labelled.add(i)));
+  focus = i;
+}
+
+function randomUnlabelled() {
+  const rest = [...Array(n).keys()].filter((i) => !labelled.has(i));
+  return rest[Math.floor(Math.random() * rest.length)];
+}
+
+map.addEventListener("pointermove", (e) => {
+  const r = map.getBoundingClientRect();
+  const i = nearest(e.clientX - r.left, e.clientY - r.top);
+  if (i !== null && i !== focus) show(i);
+});
+map.addEventListener("click", (e) => {
+  const r = map.getBoundingClientRect();
+  toggle(nearest(e.clientX - r.left, e.clientY - r.top));
+});
+map.addEventListener("keydown", (e) => {
+  const steps = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] };
+  if (steps[e.key]) {
+    e.preventDefault();
+    cursor ??= [size.w / 2, size.h / 2];
+    cursor = [Math.min(size.w, Math.max(0, cursor[0] + steps[e.key][0])), Math.min(size.h, Math.max(0, cursor[1] + steps[e.key][1]))];
+    show(nearest(cursor[0], cursor[1], 40) ?? focus);
+  } else if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    toggle(focus);
+  }
+});
+map.addEventListener("blur", () => {
+  cursor = null;
+  draw();
+});
+
+document.getElementById("random50").addEventListener("click", () =>
+  change(() => {
+    labelled.clear();
+    while (labelled.size < 50) labelled.add(randomUnlabelled());
+  }),
+);
+document.getElementById("random1").addEventListener("click", () => change(() => labelled.add(randomUnlabelled())));
+document.getElementById("clear").addEventListener("click", () => change(() => labelled.clear()));
+
+new ResizeObserver(resize).observe(map);
+refit();

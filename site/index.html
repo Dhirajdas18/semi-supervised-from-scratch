@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7f9">
+  <title>Few-labels lab</title>
+  <meta name="description" content="Label a few of 1,797 handwritten digits and watch how well a model learns the rest.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%224%22 cy=%224%22 r=%222%22 fill=%22%23b9c4ce%22/%3E%3Ccircle cx=%2212%22 cy=%225%22 r=%222%22 fill=%22%232a78d6%22/%3E%3Ccircle cx=%227%22 cy=%2212%22 r=%223%22 fill=%22%231c2733%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <header>
+    <h1>Few-labels lab</h1>
+    <p>Each dot is one of 1,797 handwritten digits, an 8×8 picture. Pictures that look alike sit close together.
+      Give a few of them their labels and a softmax model, trained on only those, guesses the rest.
+      How few labels can you get away with?</p>
+    <p class="source"><a href="https://github.com/Dhirajdas18/semi-supervised-from-scratch">Code and findings on GitHub</a></p>
+  </header>
+
+  <main>
+    <div class="stage">
+      <figure>
+        <canvas id="map" tabindex="0" role="application" aria-describedby="map-help" aria-label="Map of 1,797 digit pictures; labelled ones show their digit"></canvas>
+        <figcaption id="map-help">Click a dot to give that picture its label; click it again to take the label away.
+          With the keyboard: focus the map, move with the arrow keys, press Enter.
+          <ul class="key">
+            <li class="given">labelled</li><li class="right">guessed right</li><li class="wrong">guessed wrong</li><li class="none">no guess yet</li>
+          </ul>
+        </figcaption>
+      </figure>
+      <aside class="panel">
+        <canvas id="digit" width="8" height="8" role="img" aria-label="The picture under the pointer"></canvas>
+        <dl class="facts">
+          <dt>Picture</dt><dd id="f-index">point at a dot</dd>
+          <dt>True digit</dt><dd id="f-true">–</dd>
+          <dt>Model’s guess</dt><dd id="f-guess">–</dd>
+        </dl>
+      </aside>
+    </div>
+
+    <div class="controls">
+      <div class="buttons">
+        <button type="button" id="random50">Label 50 random pictures</button>
+        <button type="button" id="random1">Label one more at random</button>
+        <button type="button" id="clear">Clear labels</button>
+      </div>
+    </div>
+
+    <p class="readout" id="readout" aria-live="polite"></p>
+  </main>
+
+  <script type="module" src="lab.js"></script>
+</body>
+</html>
