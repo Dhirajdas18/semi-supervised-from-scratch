@@ -50,7 +50,7 @@ canvas, button, label { -webkit-tap-highlight-color: transparent; }
 .controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 1rem 2rem;
   margin-top: 1.5rem;
 }
@@ -93,8 +93,11 @@ button:disabled { opacity: 0.45; cursor: default; }
 .key .ring::before { background: none; border: 2px solid var(--dot); width: 0.75rem; height: 0.75rem; }
 .key [hidden] { display: none; }
 
-.switch { display: flex; align-items: center; gap: 0.5rem; max-width: 46ch; color: var(--muted); font-size: 0.95rem; cursor: pointer; }
-.switch input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--ink); flex: none; }
+.models { display: grid; gap: 0.35rem; max-width: 52ch; margin: 0; padding: 0; border: 0; color: var(--muted); font-size: 0.95rem; }
+.models legend { padding: 0; margin-bottom: 0.2rem; color: var(--ink); font-weight: 600; }
+.models label { display: flex; align-items: baseline; gap: 0.5rem; cursor: pointer; }
+.models input { width: 1.1rem; height: 1.1rem; margin: 0; accent-color: var(--ink); flex: none; transform: translateY(0.15rem); }
+.models:disabled label { cursor: default; }
 
 @media (max-width: 760px) {
   body { padding-top: 1.5rem; }

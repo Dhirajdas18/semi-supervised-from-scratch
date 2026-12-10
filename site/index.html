@@ -48,7 +48,12 @@
         <button type="button" id="random1" disabled>Label one more at random</button>
         <button type="button" id="clear" disabled>Clear labels</button>
       </div>
-      <label class="switch"><input type="checkbox" id="selftrain" disabled> Self-train: the model labels the pictures it is more than 75% sure of, refits, and repeats (up to 10 rounds)</label>
+      <fieldset class="models" id="models" disabled>
+        <legend>Model</legend>
+        <label><input type="radio" name="model" value="softmax" checked> Softmax only: learn from the labelled pictures alone</label>
+        <label><input type="radio" name="model" value="selftrain"> Self-training: label the pictures the model is more than 75% sure of, refit, repeat (up to 10 rounds)</label>
+        <label><input type="radio" name="model" value="propagation"> Label propagation (7 neighbours): each picture takes the average guess of its 7 nearest pictures, round after round, labels held fixed</label>
+      </fieldset>
     </div>
 
     <p class="readout" id="readout" aria-live="polite">Loading the 1,797 pictures…</p>
