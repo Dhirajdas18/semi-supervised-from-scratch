@@ -18,8 +18,13 @@ let focus = null; // picture shown in the side panel
 let cursor = null; // keyboard cursor in canvas pixels
 let size = { w: 0, h: 0 };
 const selfSwitch = document.getElementById("selftrain");
-const worker = new Worker("selftrain-worker.js", { type: "module" });
-worker.postMessage({ X });
+let worker = null;
+let busy = false; // a self-training job is running
+function startWorker() {
+  worker = new Worker("selftrain-worker.js", { type: "module" });
+  worker.postMessage({ X });
+}
+startWorker();
 let seq = 0; // the latest self-training job; older answers are ignored
 let pseudo = null; // { transduction, labeledIter } from the latest self-training, or null
 
@@ -139,9 +144,11 @@ function refit() {
     readout.textContent = `${idx.length} labelled (${digits} of 10 digits). Right on ${right.toLocaleString()} of the ${rest.length.toLocaleString()} others: ${pct(right / rest.length)}. ${ref}`;
     if (selfSwitch.checked) {
       readout.textContent = `Self-training on ${idx.length} labels… (a few seconds)`;
+      busy = true;
       worker.postMessage({ seq, y: data.y.map((v, i) => (labelled.has(i) ? v : -1)) });
       worker.onmessage = ({ data: r }) => {
         if (r.seq !== seq) return;
+        busy = false;
         pseudo = r;
         const plain = right / rest.length;
         guess = predict(r.model, X);
@@ -159,6 +166,12 @@ function refit() {
 let pending = false; // one refit at a time: clicks during a fit are folded into the next one
 
 function change(fn) {
+  if (busy) {
+    // a job for the old labels would still run its full few seconds: stop it instead of queueing
+    worker.terminate();
+    startWorker();
+    busy = false;
+  }
   fn();
   draw();
   if (pending) return;
