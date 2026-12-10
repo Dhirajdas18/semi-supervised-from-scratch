@@ -28,7 +28,7 @@
         <figcaption id="map-help">Click a dot to give that picture its label; click it again to take the label away.
           With the keyboard: focus the map, move with the arrow keys, press Enter.
           <ul class="key">
-            <li class="given">labelled</li><li class="right">guessed right</li><li class="wrong">guessed wrong</li><li class="none">no guess yet</li>
+            <li class="given">labelled</li><li class="right">guessed right</li><li class="wrong">guessed wrong</li><li class="none">no guess yet</li><li class="ring right" hidden>pseudo-label, right</li><li class="ring wrong" hidden>pseudo-label, wrong</li>
           </ul>
         </figcaption>
       </figure>
@@ -48,6 +48,7 @@
         <button type="button" id="random1" disabled>Label one more at random</button>
         <button type="button" id="clear" disabled>Clear labels</button>
       </div>
+      <label class="switch"><input type="checkbox" id="selftrain" disabled> Self-train: the model labels the pictures it is more than 75% sure of, refits, and repeats (up to 10 rounds)</label>
     </div>
 
     <p class="readout" id="readout" aria-live="polite">Loading the 1,797 pictures…</p>

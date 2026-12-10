@@ -17,6 +17,11 @@ let guess = null; // predicted digit per picture, or null before any label
 let focus = null; // picture shown in the side panel
 let cursor = null; // keyboard cursor in canvas pixels
 let size = { w: 0, h: 0 };
+const selfSwitch = document.getElementById("selftrain");
+const worker = new Worker("selftrain-worker.js", { type: "module" });
+worker.postMessage({ X });
+let seq = 0; // the latest self-training job; older answers are ignored
+let pseudo = null; // { transduction, labeledIter } from the latest self-training, or null
 
 // Map coordinates to canvas pixels, with a margin so edge dots are not clipped.
 const xs = data.xy.map((p) => p[0]);
@@ -58,6 +63,13 @@ function draw() {
     ctx.beginPath();
     ctx.arc(x, y, 2.6, 0, 2 * Math.PI);
     ctx.fill();
+    if (pseudo && pseudo.labeledIter[i] > 0) {
+      ctx.strokeStyle = pseudo.transduction[i] === data.y[i] ? color("--c0") : color("--c1");
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
   }
   ctx.font = '600 10px "Instrument Sans", system-ui, sans-serif';
   ctx.textAlign = "center";
@@ -102,6 +114,8 @@ function show(i) {
 
 function refit() {
   const idx = [...labelled];
+  pseudo = null;
+  seq++;
   random1.disabled = idx.length === n;
   if (idx.length === 0) {
     guess = null;
@@ -123,6 +137,21 @@ function refit() {
     const right = rest.filter((i) => guess[i] === data.y[i]).length;
     const digits = new Set(idx.map((i) => data.y[i])).size;
     readout.textContent = `${idx.length} labelled (${digits} of 10 digits). Right on ${right.toLocaleString()} of the ${rest.length.toLocaleString()} others: ${pct(right / rest.length)}. ${ref}`;
+    if (selfSwitch.checked) {
+      readout.textContent = `Self-training on ${idx.length} labels… (a few seconds)`;
+      worker.postMessage({ seq, y: data.y.map((v, i) => (labelled.has(i) ? v : -1)) });
+      worker.onmessage = ({ data: r }) => {
+        if (r.seq !== seq) return;
+        pseudo = r;
+        const plain = right / rest.length;
+        guess = predict(r.model, X);
+        const added = r.labeledIter.filter((v) => v > 0).length;
+        const wrong = r.labeledIter.filter((v, i) => v > 0 && r.transduction[i] !== data.y[i]).length;
+        const acc = rest.filter((i) => guess[i] === data.y[i]).length / rest.length;
+        readout.textContent = `${idx.length} labelled. Self-training added ${added.toLocaleString()} pseudo-labels in ${r.nIter} round${r.nIter === 1 ? "" : "s"}; ${wrong.toLocaleString()} of them wrong. Accuracy on the other ${rest.length.toLocaleString()}: ${pct(acc)} vs ${pct(plain)} without self-training.`;
+        show(focus);
+      };
+    }
   }
   show(focus);
 }
@@ -192,7 +221,12 @@ random1.addEventListener("click", () => {
   if (i !== null) change(() => labelled.add(i));
 });
 document.getElementById("clear").addEventListener("click", () => change(() => labelled.clear()));
+selfSwitch.addEventListener("change", () => {
+  for (const li of document.querySelectorAll(".key .ring")) li.hidden = !selfSwitch.checked;
+  change(() => {});
+});
 
 new ResizeObserver(resize).observe(map);
 refit();
 for (const b of document.querySelectorAll(".buttons button")) b.disabled = false; // data loaded
+selfSwitch.disabled = false;
