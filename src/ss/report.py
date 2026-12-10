@@ -307,3 +307,193 @@ def topic2(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
     _sweep_chart(result["sweep"], result["threshold"]["floor"]["mean"], fig_dir, animate)
     (data_dir / "t2.json").write_text(json.dumps(result, indent=1))
     return result
+
+
+GAMMAS = (0.25, 1, 5, 20, 50)  # shown only; gamma stays at scikit-learn's default 20
+KS = (3, 5, 7, 10, 15)  # shown only; k stays at scikit-learn's default 7
+KERNELS = {"knn": "7 nearest neighbours", "rbf": "RBF, gamma = 20"}
+
+
+def _sk_propagation(X, partial, kernel):
+    from sklearn.exceptions import ConvergenceWarning
+    from sklearn.semi_supervised import LabelPropagation  # answer key only
+
+    from ss import graph
+
+    # kNN: our graph goes in through a callable kernel, because scikit-learn breaks distance
+    # ties differently (46 tie rows); kernel="knn" itself is compared by accuracy only
+    k = {"rbf": "rbf", "knn": lambda A, B: graph.knn(A, 7), "sk_knn": "knn"}[kernel]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        return LabelPropagation(kernel=k).fit(X, partial)
+
+
+def _propagation_match(runs, X, y) -> dict:
+    from ss import graph
+
+    exact = ties = 0
+    dist = sk_knn = 0.0
+    n = 0
+    for kernel, rs in runs.items():
+        for r in rs:
+            lp, partial = r["model"], r["partial"]
+            if lp.stop_margin_ <= 1e-9:  # stop rule within float noise of tol
+                ties += 1
+            else:
+                sk = _sk_propagation(X, partial, kernel)
+                exact += bool(lp.n_iter_ == sk.n_iter_
+                              and (lp.transduction_ == sk.transduction_).all())
+                dist = max(dist, float(np.abs(lp.label_distributions_
+                                              - sk.label_distributions_).max()))
+            if kernel == "knn":
+                sk = _sk_propagation(X, partial, "sk_knn")
+                hidden = partial == -1
+                sk_knn += abs(r["acc"] - float((sk.transduction_[hidden] == y[hidden]).mean()))
+                n += 1
+    d = np.sort(graph.sq_dists(X), axis=1)
+    return {"draws": sum(len(rs) for rs in runs.values()), "exact": exact, "stop_ties": ties,
+            "max_dist_diff": dist, "knn_tie_rows": int((d[:, 6] == d[:, 7]).sum()),
+            "sklearn_knn_acc_diff": sk_knn / max(n, 1)}
+
+
+def _prop_summary(rs) -> dict:
+    accs = [r["acc"] for r in rs]
+    gains = [r["acc"] - r["floor_acc"] for r in rs]
+    return {
+        "acc": {"mean": float(np.mean(accs)), "min": min(accs), "max": max(accs),
+                "per_seed": accs},
+        "floor": {"mean": float(np.mean([r["floor_acc"] for r in rs]))},
+        "gain": {"mean": float(np.mean(gains)), "min": min(gains), "max": max(gains),
+                 "per_seed": gains},
+        "wins": int(sum(g > 0 for g in gains)),
+        "n_iter": [r["n_iter"] for r in rs],
+        "converged": int(sum(r["converged"] for r in rs)),
+        "unreachable": float(np.mean([r["unreachable"] for r in rs])),
+        "closed_acc": float(np.mean([r["closed_acc"] for r in rs])),
+    }
+
+
+def _iterations_chart(curves, diffs, floor_mean, max_iter, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 4))
+    a1.axhline(floor_mean, color=plots.MUTED, ls="--", lw=1.2)
+    a1.text(1.2, floor_mean - 0.01, f"50 labels alone: {floor_mean:.1%}", va="top", fontsize=9,
+            color=plots.TEXT_2)
+    for i, (kernel, label) in enumerate(KERNELS.items()):
+        c = curves[kernel]
+        a1.plot(np.arange(1, len(c) + 1), c, color=plots.SERIES[i])
+        plots.label_line_end(a1, len(c), c[-1], label, plots.SERIES[i])
+        for d in diffs[kernel]:  # one thin line per draw: shows which draws stop and which don't
+            a2.plot(np.arange(len(d)), d, color=plots.SERIES[i], lw=0.8, alpha=0.5)
+    a2.axhline(1e-3, color=plots.TEXT, lw=1, ls="--")
+    a2.text(1.2, 1.3e-3, "stop when below tol = 0.001", fontsize=9, color=plots.TEXT)
+    a1.set_xscale("log")
+    a1.set_xlim(1, max_iter * 6)  # room for the line-end labels
+    a1.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    a1.set_xlabel("round")
+    a1.set_ylabel("mean accuracy on the 1,747 (20 draws)")
+    a1.set_title("Accuracy as the labels spread", fontsize=11)
+    a2.set_xscale("log")
+    a2.set_yscale("log")
+    a2.set_xlim(1, max_iter)
+    a2.set_xlabel("round")
+    a2.set_ylabel("total change in F this round")
+    a2.set_title("Stop rule, one line per draw", fontsize=11)
+    fig.suptitle("Label propagation round by round", x=0.06, ha="left", fontsize=13,
+                 fontweight="semibold", color=plots.TEXT)
+    fig.tight_layout()
+    plots.save(fig, fig_dir, "t3_iterations", animate)
+
+
+def _prop_gain_chart(summ, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(7.5, 4))
+    ax.axhline(0, color=plots.MUTED, lw=1)
+    for x, kernel in enumerate(KERNELS):
+        g = np.array(summ[kernel]["gain"]["per_seed"])
+        jitter = np.linspace(-0.15, 0.15, len(g))
+        ax.scatter(x + jitter, g, s=28, color=plots.SERIES[6], zorder=3)
+        m = summ[kernel]["gain"]["mean"]
+        ax.plot([x - 0.25, x + 0.25], [m, m], color=plots.TEXT, lw=2)
+        ax.text(x + 0.28, m, f"mean {m:+.1%}\n{summ[kernel]['wins']} of {len(g)} draws better",
+                va="center", fontsize=9, color=plots.TEXT)
+    ax.set_xticks([0, 1], list(KERNELS.values()))
+    ax.set_xlim(-0.5, 1.9)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+    ax.set_ylabel("accuracy minus the 50-label floor\n(same draw)")
+    ax.set_title("Label propagation vs the floor, draw by draw")
+    plots.save(fig, fig_dir, "t3_gain", animate)
+
+
+def _prop_sweep_chart(sweep, floor_mean, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 4), sharey=True)
+    for ax, key, default, xlabel in ((a1, "gamma", 20, "RBF gamma"),
+                                     (a2, "k", 7, "nearest neighbours k")):
+        v, acc = sweep[key]["values"], sweep[key]["acc"]
+        ax.axhline(floor_mean, color=plots.MUTED, ls="--", lw=1.2)
+        ax.plot(v, acc, color=plots.MUTED, marker="o", ms=5)
+        if default in v:
+            i = v.index(default)
+            ax.plot(v[i], acc[i], marker="o", ms=8, color=plots.TEXT, zorder=3)
+            ax.annotate(f"default {default}\n(fixed in advance)", (v[i], acc[i]),
+                        xytext=(6, 8), textcoords="offset points", va="bottom", fontsize=9,
+                        color=plots.TEXT_2)
+        ax.set_xlabel(xlabel)
+        ax.set_xticks(v, [f"{x:g}" for x in v])
+    a1.set_xscale("log")
+    a1.set_xticks(sweep["gamma"]["values"], [f"{x:g}" for x in sweep["gamma"]["values"]])
+    a1.minorticks_off()
+    a1.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    a1.set_ylabel("mean accuracy on the 1,747 (20 draws)")
+    a2.text(0.98, floor_mean - 0.01, f"50 labels alone: {floor_mean:.1%}", ha="right", va="top",
+            fontsize=9, color=plots.TEXT_2, transform=a2.get_yaxis_transform())
+    fig.suptitle("Accuracy by graph setting (shown only; not used to pick)", x=0.06, ha="left",
+                 fontsize=13, fontweight="semibold", color=plots.TEXT)
+    fig.tight_layout()
+    plots.save(fig, fig_dir, "t3_sweep", animate)
+
+
+def topic3(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS, gammas=GAMMAS,
+           ks=KS) -> dict:
+    plots.style()
+    fig_dir, data_dir = out / "img", out / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    X, y = data.load()
+    max_iter = 1000
+    runs, curves, diffs = {}, {}, {}
+    for kernel in KERNELS:
+        runs[kernel], acc_by_round, diffs[kernel] = [], [], []
+        for s in seeds:
+            r = evaluate.propagation(s, kernel, X=X, y=y, keep_history=True)
+            lp = r["model"]
+            hidden = np.ones(len(y), bool)
+            hidden[data.draw(s)] = False
+            r["partial"] = np.where(hidden, -1, y)
+            a = [float((h[hidden] == y[hidden]).mean()) for h in lp.history_]
+            acc_by_round.append(a + [a[-1]] * (max_iter - len(a)))  # settled: answer stays put
+            diffs[kernel].append(lp.diffs_)
+            lp.history_ = None  # 1,000 x 1,797 labels per run; not needed past here
+            runs[kernel].append(r)
+        curves[kernel] = np.mean(acc_by_round, axis=0)
+    result = {kernel: _prop_summary(rs) for kernel, rs in runs.items()}
+
+    def mean_acc(kernel, **kw):
+        return float(np.mean([evaluate.propagation(s, kernel, X=X, y=y, **kw)["acc"]
+                              for s in seeds]))
+
+    result["sweep"] = {
+        "gamma": {"values": list(gammas), "acc": [mean_acc("rbf", gamma=g) for g in gammas]},
+        "k": {"values": list(ks), "acc": [mean_acc("knn", n_neighbors=k) for k in ks]},
+        "note": "shown only; both kernels stay at scikit-learn's defaults (gamma 20, k 7)",
+    }
+    result["sklearn_match"] = _propagation_match(runs, X, y)
+    floor_mean = result["knn"]["floor"]["mean"]
+    _iterations_chart(curves, diffs, floor_mean, max_iter, fig_dir, animate)
+    _prop_gain_chart(result, fig_dir, animate)
+    _prop_sweep_chart(result["sweep"], floor_mean, fig_dir, animate)
+    (data_dir / "t3.json").write_text(json.dumps(result, indent=1))
+    return result

@@ -1,6 +1,6 @@
 import json
 
-from ss.report import topic1, topic2
+from ss.report import topic1, topic2, topic3
 
 
 def test_topic1_writes_outputs(tmp_path):
@@ -30,3 +30,21 @@ def test_topic2_writes_outputs(tmp_path):
         assert 0.1 <= d["top_class_share"] <= 1  # share of pseudo-labels given to the top digit
     assert data["sklearn_match"]["draws"] == 2 * 2
     assert len(data["sweep"]["thresholds"]) == len(data["sweep"]["acc"]) == 2
+
+
+def test_topic3_writes_outputs(tmp_path):
+    topic3(tmp_path, animate=False, seeds=range(2), gammas=(0.25, 20), ks=(5, 7))
+    for name in ("t3_iterations", "t3_gain", "t3_sweep"):
+        assert (tmp_path / "img" / f"{name}.png").exists()
+    data = json.loads((tmp_path / "data" / "t3.json").read_text())
+    assert {"knn", "rbf", "sweep", "sklearn_match"} <= data.keys()
+    for kernel in ("knn", "rbf"):
+        d = data[kernel]
+        keys = {"acc", "gain", "wins", "n_iter", "converged", "unreachable", "closed_acc"}
+        assert keys <= d.keys()
+        assert d["acc"]["min"] <= d["acc"]["mean"] <= d["acc"]["max"]
+        assert 0 <= d["wins"] <= 2 and 0 <= d["converged"] <= 2 and len(d["n_iter"]) == 2
+    assert data["sweep"]["gamma"]["values"] == [0.25, 20] and len(data["sweep"]["k"]["acc"]) == 2
+    m = data["sklearn_match"]
+    assert m["draws"] == 4 and m["exact"] + m["stop_ties"] == 4 and m["knn_tie_rows"] == 46
+    assert m["max_dist_diff"] < 1e-9 and 0 <= m["sklearn_knn_acc_diff"] < 0.05
