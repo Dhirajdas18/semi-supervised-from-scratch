@@ -53,9 +53,10 @@ def hessian(W, b, X, alpha):
 class Softmax:
     """Softmax regression fitted to the exact minimum of `loss` (Newton) or by gradient descent.
 
-    solver="newton": step = least-squares solution of H step = -g. H is singular only along a
-    common shift of all intercepts (it changes no probability); the minimum-norm step never moves
-    that way, so starting from b = 0 the intercepts stay centred (sum zero).
+    solver="newton": solve H step = -g. H is singular along u, a common shift of all intercepts
+    (it changes no probability). Adding u u^T removes that null direction without changing the
+    step: g is orthogonal to u (the residuals P - Y sum to zero per row), so the step never moves
+    along u and, starting from b = 0, the intercepts stay centred (sum zero).
     solver="gd": plain gradient descent on the mean loss with step `lr` (for the convergence
     chart; slow on purpose).
     """
@@ -71,6 +72,7 @@ class Softmax:
         Y = (y[:, None] == self.classes_).astype(float)
         k, d = len(self.classes_), X.shape[1]
         W, b = np.zeros((k, d)), np.zeros(k)
+        b_rows = np.arange(k) * (d + 1) + d  # positions of the intercepts in the flat [W_k | b_k]
         f = loss(W, b, X, Y, self.alpha)
         self.history_ = []
         self.n_iter_ = 0
@@ -83,13 +85,18 @@ class Softmax:
                 f = loss(W, b, X, Y, self.alpha)
             else:
                 g = np.concatenate([gW, gb[:, None]], axis=1).ravel()
-                step = np.linalg.lstsq(hessian(W, b, X, self.alpha), -g, rcond=None)[0]
+                H = hessian(W, b, X, self.alpha)
+                H[np.ix_(b_rows, b_rows)] += 1.0 / k  # + u u^T, u = intercept indicator / sqrt(k)
+                step = np.linalg.solve(H, -g)
                 S = step.reshape(k, d + 1)
                 t = 1.0
+                # Predicted drop below the loss's rounding error: the loss cannot judge the step.
+                # That only happens next to the minimum, where the full Newton step is right.
+                judge = -(g @ step) > 1e-12 * abs(f)
                 while True:  # backtracking: halve until the loss drops enough (Armijo)
                     W2, b2 = W + t * S[:, :d], b + t * S[:, d]
                     f2 = loss(W2, b2, X, Y, self.alpha)
-                    if f2 <= f + 1e-4 * t * (g @ step) or t < 1e-10:
+                    if not judge or f2 <= f + 1e-4 * t * (g @ step) or t < 1e-10:
                         break
                     t /= 2
                 W, b, f = W2, b2, f2

@@ -81,3 +81,14 @@ def test_draw_deterministic_and_unique():
     a, b = data.draw(7), data.draw(7)
     assert (a == b).all() and len(np.unique(a)) == 50 and (np.diff(a) > 0).all()
     assert not (data.draw(7) == data.draw(8)).all()
+
+
+def test_newton_survives_near_separable_fold():
+    # seed 6, first CV fold, alpha 0.01: the Hessian is so ill-conditioned that LAPACK's SVD
+    # (np.linalg.lstsq) failed to converge here.
+    idx = data.draw(6)
+    test = np.array_split(np.random.default_rng(0).permutation(50), 5)[0]
+    train = idx[np.setdiff1d(np.arange(50), test)]
+    m = Softmax(alpha=0.01).fit(X_ALL[train], Y_ALL[train])
+    assert m.n_iter_ < m.max_iter
+    _compare(X_ALL[train], Y_ALL[train], 0.01)
