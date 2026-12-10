@@ -155,3 +155,155 @@ def topic1(out: Path = Path("docs"), animate: bool = True) -> dict:
     (data_dir / "t1.json").write_text(json.dumps(result, indent=1))
     (data_dir / "digits_map.json").write_text(json.dumps(_digits_map(X, y)))
     return result
+
+
+DEFAULTS = {"threshold": {"criterion": "threshold"}, "k_best": {"criterion": "k_best"}}
+SWEEP = (0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 0.99)  # shown only; never used to pick
+
+
+def _sk_self_training(X, partial, criterion):
+    from sklearn.linear_model import LogisticRegression  # answer key only
+    from sklearn.semi_supervised import SelfTrainingClassifier
+
+    lr = LogisticRegression(alpha=1.0, solver="newton-cholesky", tol=1e-12, max_iter=10_000)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return SelfTrainingClassifier(lr, criterion=criterion).fit(X, partial)
+
+
+def _self_training_match(runs, X) -> dict:
+    """Same pseudo-labels, rounds and stop reason as scikit-learn, per draw and criterion."""
+    exact = ties = 0
+    proba = 0.0
+    for r in runs:
+        st = r["model"]
+        sk = _sk_self_training(X, np.where(st.labeled_iter_ == 0, st.transduction_, -1),
+                               st.criterion)
+        ties += any(m < 1e-9 for m in st.margins_)
+        exact += bool((st.transduction_ == sk.transduction_).all()
+                      and (st.labeled_iter_ == sk.labeled_iter_).all()
+                      and st.termination_condition_ == sk.termination_condition_)
+        proba = max(proba, float(np.abs(st.predict_proba(X) - sk.predict_proba(X)).max()))
+    return {"draws": len(runs), "exact": exact, "tie_stops": ties, "max_proba_diff": proba}
+
+
+def _summary(runs) -> dict:
+    accs = [r["acc"] for r in runs]
+    gains = [r["acc"] - r["floor_acc"] for r in runs]
+    rounds = max(r["n_iter"] for r in runs)
+    pseudo = []
+    for i in range(rounds):  # a draw that stopped early adds 0 in the later rounds
+        added = [r["pseudo_acc_by_iter"][i][0] if i < r["n_iter"] else 0 for r in runs]
+        wrong = [r["pseudo_acc_by_iter"][i][1] if i < r["n_iter"] else 0 for r in runs]
+        pseudo.append({"round": i + 1, "added": float(np.mean(added)),
+                       "wrong": float(np.mean(wrong))})
+    return {
+        "acc": {"mean": float(np.mean(accs)), "min": min(accs), "max": max(accs),
+                "per_seed": accs},
+        "floor": {"mean": float(np.mean([r["floor_acc"] for r in runs]))},
+        "gain": {"mean": float(np.mean(gains)), "min": min(gains), "max": max(gains),
+                 "per_seed": gains},
+        "wins": int(sum(g > 0 for g in gains)),
+        # confidence piles onto the easiest digit: share of pseudo-labels given to the top one
+        "top_class_share": float(np.mean([
+            np.bincount(st.transduction_[st.labeled_iter_ > 0], minlength=10).max()
+            / max((st.labeled_iter_ > 0).sum(), 1) for st in (r["model"] for r in runs)])),
+        "pseudo": pseudo,
+        "n_iter": [r["n_iter"] for r in runs],
+        "termination": [r["termination"] for r in runs],
+        "pseudo_total": {"added": float(np.mean([sum(a for a, _ in r["pseudo_acc_by_iter"])
+                                                  for r in runs])),
+                         "wrong": float(np.mean([sum(w for _, w in r["pseudo_acc_by_iter"])
+                                                  for r in runs]))},
+    }
+
+
+def _rounds_chart(summ, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(9, 4), sharey=True)
+    for ax, (name, title) in zip(axes, [("threshold", "threshold > 0.75"),
+                                        ("k_best", "10 most confident")], strict=True):
+        p = summ[name]["pseudo"]
+        r = np.array([q["round"] for q in p])
+        wrong = np.array([q["wrong"] for q in p])
+        right = np.array([q["added"] for q in p]) - wrong
+        ax.bar(r, right, color=plots.SERIES[0], width=0.7, label="right")
+        ax.bar(r, wrong, bottom=right, color=plots.SERIES[1], width=0.7, label="wrong",
+               edgecolor=plots.SURFACE, lw=1)
+        for x, a, w in zip(r, right + wrong, wrong, strict=True):
+            if a > 0:
+                ax.text(x, a, f"{w / a:.0%}", ha="center", va="bottom", fontsize=8,
+                        color=plots.TEXT_2)
+        ax.set_xticks(r)
+        ax.set_xlabel("round")
+        ax.set_title(title, fontsize=11)
+    axes[0].set_ylabel("pseudo-labels added (mean of 20 draws)")
+    axes[0].legend(loc="upper right", title="share wrong above each bar", title_fontsize=8)
+    fig.suptitle("Pseudo-labels added per round, and how many are wrong", x=0.06, ha="left",
+                 fontsize=13, fontweight="semibold", color=plots.TEXT)
+    fig.tight_layout()
+    plots.save(fig, fig_dir, "t2_rounds", animate)
+
+
+def _gain_chart(summ, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(7.5, 4))
+    ax.axhline(0, color=plots.MUTED, lw=1)
+    for x, name in enumerate(("threshold", "k_best")):
+        g = np.array(summ[name]["gain"]["per_seed"])
+        jitter = np.linspace(-0.15, 0.15, len(g))
+        ax.scatter(x + jitter, g, s=28, color=plots.SERIES[6], zorder=3)
+        m = summ[name]["gain"]["mean"]
+        ax.plot([x - 0.25, x + 0.25], [m, m], color=plots.TEXT, lw=2)
+        ax.text(x + 0.28, m, f"mean {m:+.1%}\n{summ[name]['wins']} of {len(g)} draws better",
+                va="center", fontsize=9, color=plots.TEXT)
+    ax.set_xticks([0, 1], ["threshold > 0.75", "10 most confident"])
+    ax.set_xlim(-0.5, 1.9)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+    ax.set_ylabel("accuracy minus the 50-label floor\n(same draw)")
+    ax.set_title("Self-training vs the floor, draw by draw")
+    plots.save(fig, fig_dir, "t2_gain", animate)
+
+
+def _sweep_chart(sweep, floor_mean, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(7.5, 4))
+    ax.axhline(floor_mean, color=plots.SERIES[0], ls="--", lw=1.2)
+    ax.plot(sweep["thresholds"], sweep["acc"], color=plots.MUTED, marker="o", ms=5)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    ax.set_xlabel("threshold")
+    ax.set_ylabel("mean accuracy on the 1,747 (20 draws)")
+    ax.set_title("Accuracy by threshold (shown only; not used to pick)")
+    ax.text(0.86, floor_mean + 0.003, f"50 labels alone: {floor_mean:.1%}", ha="center",
+            va="bottom", fontsize=9, color=plots.TEXT)  # x where the curve is far below
+    if 0.75 in sweep["thresholds"]:
+        i = sweep["thresholds"].index(0.75)
+        ax.annotate("default 0.75 (fixed in advance)", (0.75, sweep["acc"][i]), xytext=(8, -16),
+                    textcoords="offset points", fontsize=9, color=plots.TEXT_2)
+    plots.save(fig, fig_dir, "t2_threshold", animate)
+
+
+def topic2(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
+           sweep=SWEEP) -> dict:
+    plots.style()
+    fig_dir, data_dir = out / "img", out / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    X, y = data.load()
+    runs = {name: [evaluate.self_training(s, X=X, y=y, **kw) for s in seeds]
+            for name, kw in DEFAULTS.items()}
+    result = {name: _summary(r) for name, r in runs.items()}
+    result["sweep"] = {
+        "thresholds": list(sweep),
+        "acc": [float(np.mean([evaluate.self_training(s, X=X, y=y, threshold=t)["acc"]
+                               for s in seeds])) for t in sweep],
+        "note": "shown only; the threshold stays at the default 0.75",
+    }
+    result["sklearn_match"] = _self_training_match(runs["threshold"] + runs["k_best"], X)
+    _rounds_chart(result, fig_dir, animate)
+    _gain_chart(result, fig_dir, animate)
+    _sweep_chart(result["sweep"], result["threshold"]["floor"]["mean"], fig_dir, animate)
+    (data_dir / "t2.json").write_text(json.dumps(result, indent=1))
+    return result
