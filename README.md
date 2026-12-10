@@ -6,14 +6,15 @@ repo builds the answer from first principles in NumPy: a softmax classifier, the
 scikit-learn on the same data.
 
 **Live lab:** [dhirajdas18.github.io/semi-supervised-from-scratch](https://dhirajdas18.github.io/semi-supervised-from-scratch/):
-label digits on a map of all 1,797 and watch the model's guesses for the rest change, or switch on
-self-training and see which pseudo-labels go wrong.
+label digits on a map of all 1,797 and watch the model's guesses for the rest change, or pick
+self-training (see which pseudo-labels go wrong) or label propagation (see labels spread to
+neighbouring pictures).
 
 ## Features
 
 - [x] Softmax regression: log loss with an L2 penalty, gradient, Hessian, Newton's method; equal to scikit-learn's `LogisticRegression` to 1e-11
 - [x] Self-training: pseudo-labels by confidence threshold or top-k, and the wrong ones that stick; same pseudo-labels as scikit-learn's `SelfTrainingClassifier` on 40 of 40 runs
-- [ ] Label propagation: an affinity graph (RBF or nearest neighbours) with labels clamped
+- [x] Label propagation: an affinity graph (RBF or nearest neighbours) with labels clamped; same answers as scikit-learn's `LabelPropagation` on 40 of 40 runs
 - [ ] Label spreading: a normalised graph with soft clamping
 - [ ] Active learning: ask for the label the model is least sure about (least confidence, margin, entropy)
 - [ ] Putting it together: accuracy against number of labels for every method
@@ -137,6 +138,90 @@ of rounds and the stop reason equal `SelfTrainingClassifier` wrapped around
 `LogisticRegression(solver="newton-cholesky")`; final probabilities differ by at most 1.1e-11. No
 run had two confidences tied within 1e-9 at the cut, where rounding could swap a picture in or out.
 
+### Label propagation: labels flow along a graph of similar pictures
+
+Join every picture to the pictures that look like it, then let the 50 labels flow along those
+links. Each picture holds ten numbers $F_i$ (how much it believes each digit). Two graphs, both
+with scikit-learn's default settings, fixed in advance:
+
+- **7 nearest neighbours:** $W_{ij} = 1$ if $j$ is one of the 7 pictures closest to $i$ (itself
+  included), else 0.
+- **RBF:** every pair is joined with weight $W_{ij} = e^{-\gamma \lVert x_i - x_j \rVert^2}$,
+  $\gamma = 20$.
+
+Each row is divided by its sum, $T = W / \sum_j W_{ij}$, so one round is a weighted average of
+what the neighbours believe. Every round:
+
+$$F \leftarrow T F, \qquad \text{each row rescaled to sum to 1}, \qquad F_L \leftarrow Y_L$$
+
+The last step (**hard clamping**) puts the 50 labelled rows back to their true one-hot rows, so
+the real labels never fade. It stops when the total change in $F$ drops below 0.001, or after 1,000
+rounds, and each picture takes the digit it believes most. The rounds head
+for a fixed point that can also be solved in one go (with $U$ the unlabelled pictures, $L$ the
+labelled):
+
+$$F_U = (I - T_{UU})^{-1}\, T_{UL}\, Y_L$$
+
+### The nearest-neighbour graph gains 12 points on 19 of 20 draws
+
+<a href="docs/img/t3_gain.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t3_gain.png"><img src="docs/img/t3_gain.gif" alt="Accuracy minus the floor on the same draw for 20 draws: 7 nearest neighbours between minus 0.7 and plus 26.3 points, mean plus 12.0, 19 of 20 above zero; RBF gamma 20 between minus 0.1 and plus 9.9 points, mean plus 4.5, 19 of 20 above zero"></picture></a>
+
+| Graph | Accuracy on the 1,747 | Change vs floor (same draw) | Draws better | Settled before 1,000 rounds |
+|---|---|---|---|---|
+| none (floor) | 78.5% | | | |
+| 7 nearest neighbours | 90.5% (81.4–97.1%) | +12.0 points (−0.7 to +26.3) | 19 of 20 | 2 of 20 |
+| RBF, γ = 20 | 83.0% (78.4–88.5%) | +4.5 points (−0.1 to +9.9) | 19 of 20 | 13 of 20 |
+
+- Unlike self-training, the method never trusts the model's confidence: a picture's label comes
+  from the pictures that look like it. Handwritten digits of the same kind sit close together, so
+  that works here.
+- The nearest-neighbour graph is directed (picture $i$ listening to $j$ does not mean $j$ listens
+  to $i$). On average 14.9 pictures per draw have no path to any labelled picture: they keep an
+  all-zero row and get the first digit by default.
+- The closed form reaches 90.3% on the nearest-neighbour graph, close to the 90.5% after 1,000
+  rounds.
+
+### Round by round
+
+<a href="docs/img/t3_iterations.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t3_iterations.png"><img src="docs/img/t3_iterations.gif" alt="Left: mean accuracy against round on a log scale. 7 nearest neighbours climbs from 23.5% after round 1 to a peak of 94.3% at round 14, then drifts down to 90.5% at round 1,000; RBF gamma 20 sits at 83.0% from round 1. Right: total change per round for each draw; RBF lines drop below the 0.001 stop line on 13 draws, nearest-neighbour lines mostly stay above it until round 1,000"></picture></a>
+
+- **7 nearest neighbours:** after round 1 only pictures linked straight to a labelled one have
+  any belief; the rest hold zeros and default to the first digit, hence 23.5%. Accuracy reaches
+  89.7% by round 5, peaks at 94.3% at round 14, then drifts down to 90.5% by round 1,000. Stopping
+  at the peak would add about 4 points, but that round can only be found with the hidden labels, so
+  the headline keeps scikit-learn's stop rule. Only 2 of 20 draws get under the stop line before
+  the 1,000-round limit.
+- **RBF, γ = 20:** 83.0% after the first round, and it stays there (next section).
+
+### RBF with γ = 20 copies the nearest labelled picture
+
+With γ = 20 a picture's weight on itself is almost everything: the median self-weight in $T$ is
+0.999999998. One round then gives each unlabelled picture a row that is tiny, and the rescaling
+blows it back up to sum to 1. What is left is the label of whichever labelled picture is closest,
+because that weight dwarfs all others. On every draw, at least 99.8% of the 1,747 get the same
+label as their single nearest labelled picture. The next rounds change almost nothing, so the stop
+rule ends the run early (after 2 rounds on 4 draws) or creeps along to 1,000 rounds. The fixed
+point the rounds would eventually reach scores lower: the closed form gives 75.2%, against 83.0%
+where the rounds stop.
+
+### Other graph settings (shown only; not used to pick)
+
+<a href="docs/img/t3_sweep.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t3_sweep.png"><img src="docs/img/t3_sweep.gif" alt="Mean accuracy against RBF gamma: 12.7% at 0.25, 57.6% at 1, 88.0% at 5, 83.0% at 20 and 50; against nearest neighbours k: 38.2% at 3, 91.9% at 5, 90.5% at 7, 90.2% at 10, 87.9% at 15"></picture></a>
+
+γ = 5 (88.0%) and k = 5 (91.9%) score higher than the defaults, but choosing them this way would
+use the hidden labels, so the headline stays at γ = 20 and k = 7. Small γ and small k both
+collapse: at γ = 0.25 accuracy is 12.7%, at k = 3 it is 38.2%.
+
+### Same answers as scikit-learn
+
+On all 20 draws × both graphs (40 runs), the number of rounds and every picture's label equal
+`LabelPropagation`; the belief rows are identical to the last bit. No run stopped within 1e-9 of
+the tolerance, where rounding could shift the stop by a round. One detail: 46 of the 1,797
+pictures have their 7th and 8th nearest neighbours at exactly the same distance. We break such ties
+by picture index; scikit-learn's search breaks them its own way, so its nearest-neighbour graph
+differs on some of those 46 rows. The exact check therefore feeds our graph to scikit-learn;
+scikit-learn's own `kernel="knn"` scores within 0.28 points of ours on average.
+
 ## Quick start
 
 ```bash
@@ -144,6 +229,7 @@ uv sync
 uv run pytest -q     # includes the scikit-learn checks and the browser softmax.js check (needs node)
 uv run ss report 1   # rebuilds docs/img and docs/data for topic 1
 uv run ss report 2   # topic 2: self-training (about a minute)
+uv run ss report 3   # topic 3: label propagation (about 3 minutes)
 ```
 
 ```python
@@ -162,6 +248,10 @@ y_partial = np.full(len(y), -1)   # -1 = unlabelled
 y_partial[idx] = y[idx]
 st = SelfTraining(threshold=0.75).fit(X, y_partial)
 st.transduction_, st.labeled_iter_, st.predict(X)
+
+from ss.propagation import LabelPropagation
+lp = LabelPropagation(kernel="knn", n_neighbors=7).fit(X, y_partial)
+lp.transduction_, lp.label_distributions_, lp.n_iter_, lp.converged_
 ```
 
 ## Design
@@ -171,12 +261,16 @@ st.transduction_, st.labeled_iter_, st.predict(X)
 | `ss/softmax.py` | Softmax, log loss, gradient, Hessian, and the `Softmax` classifier (Newton, or gradient descent for comparison) |
 | `ss/data.py` | Loads the digits and draws the 50 labelled pictures for a seed |
 | `ss/selftrain.py` | `SelfTraining`: threshold or top-k pseudo-labelling around `Softmax`, with scikit-learn's rules |
-| `ss/evaluate.py` | Floor, ceiling, stratified folds, choosing α by cross-validation on the labelled pictures only, and self-training scored against the floor on the same draw |
+| `ss/graph.py` | RBF and nearest-neighbour graphs, the row-normalised transition matrix, and which pictures have no path to a label |
+| `ss/propagation.py` | `LabelPropagation` with hard clamping (scikit-learn's rules) and its closed form |
+| `ss/evaluate.py` | Floor, ceiling, stratified folds, choosing α by cross-validation on the labelled pictures only, and self-training and label propagation scored against the floor on the same draw |
 | `ss/report.py`, `ss/cli.py` | `ss report <topic>`: charts and the numbers behind them in `docs/data/` |
-| `site/softmax.js`, `site/selftrain.js` | The same Newton fit and self-training in JavaScript for the live lab (self-training runs in a Web Worker), tested against the Python models through Node |
+| `site/softmax.js`, `site/selftrain.js`, `site/propagation.js` | The same Newton fit, self-training and label propagation in JavaScript for the live lab (the last two run in a Web Worker), tested against the Python models through Node |
 
 - **NumPy only in model code.** scikit-learn is installed only to load the digits, and is used
   otherwise in answer-key tests and comparison dots in charts.
+- **The lab propagates on the nearest-neighbour graph only.** 7 links per picture instead of
+  1,797 keeps each round fast in the browser; the choice is about cost, not score.
 - **The lab's map is for display only.** It is a 2-D principal-component projection; every model
   works on the 64 pixels.
 - **Clarity over speed.** Newton builds the full Hessian (650 × 650 for ten digits), fine at this size.
