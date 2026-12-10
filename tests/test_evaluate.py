@@ -77,3 +77,8 @@ def test_propagation_scores_only():
     assert a["n_iter"] == lp.n_iter_ and a["converged"] == lp.converged_
     assert a["unreachable"] == lp.unreachable_.sum()
     assert 0.5 < a["closed_acc"] <= 1
+
+
+def test_propagation_closed_acc_none_when_unsolvable():
+    r = evaluate.propagation(4, "rbf", X=X, y=Y)
+    assert r["closed_acc"] is None and 0.5 < r["acc"] <= 1

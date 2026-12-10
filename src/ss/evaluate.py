@@ -69,10 +69,14 @@ def propagation(seed: int, kernel: str = "knn", X=None, y=None, **kw) -> dict:
     T = graph.transition(W)
     lp.fit_graph(T, partial)
     # unreachable rows are all zero, so argmax gives classes_[0], as in the iteration
-    closed = lp.classes_[closed_form(T, partial).argmax(axis=1)]
+    try:
+        closed = lp.classes_[closed_form(T, partial).argmax(axis=1)]
+        closed_acc = float((closed[rest] == y[rest]).mean())
+    except ValueError:  # ill-conditioned: no trustworthy closed-form answer
+        closed_acc = None
     return {
         "acc": float((lp.transduction_[rest] == y[rest]).mean()),
-        "closed_acc": float((closed[rest] == y[rest]).mean()),
+        "closed_acc": closed_acc,
         "n_iter": lp.n_iter_,
         "converged": lp.converged_,
         "unreachable": int(lp.unreachable_.sum()),

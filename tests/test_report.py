@@ -46,6 +46,7 @@ def test_topic3_writes_outputs(tmp_path):
         assert 0 <= d["wins"] <= 2 and 0 <= d["converged"] <= 2 and len(d["n_iter"]) == 2
     assert len(data["knn"]["acc_by_round"]) == 1000
     assert 0 <= data["rbf"]["nearest_label_agree"]["min"] <= 1
+    assert data["rbf"]["closed_acc"] is None and 0.99 < data["rbf"]["self_weight_median"] <= 1
     assert data["sweep"]["gamma"]["values"] == [0.25, 20] and len(data["sweep"]["k"]["acc"]) == 2
     m = data["sklearn_match"]
     assert m["draws"] == 4 and m["exact"] + m["stop_ties"] == 4 and m["knn_tie_rows"] == 46

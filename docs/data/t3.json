@@ -1169,7 +1169,7 @@
   ],
   "converged": 13,
   "unreachable": 0.0,
-  "closed_acc": 0.7522610188895248,
+  "closed_acc": null,
   "acc_by_round": [
    0.8303091013165427,
    0.8303377218088149,
@@ -2175,7 +2175,8 @@
   "nearest_label_agree": {
    "min": 0.9977103606182026,
    "mean": 0.9993703491700057
-  }
+  },
+  "self_weight_median": 0.9999999983377328
  },
  "sweep": {
   "gamma": {

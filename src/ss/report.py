@@ -369,7 +369,9 @@ def _prop_summary(rs) -> dict:
         "n_iter": [r["n_iter"] for r in rs],
         "converged": int(sum(r["converged"] for r in rs)),
         "unreachable": float(np.mean([r["unreachable"] for r in rs])),
-        "closed_acc": float(np.mean([r["closed_acc"] for r in rs])),
+        # None when the closed form is ill-conditioned on any draw (RBF, gamma 20)
+        "closed_acc": (None if any(r["closed_acc"] is None for r in rs)
+                       else float(np.mean([r["closed_acc"] for r in rs]))),
     }
 
 
@@ -491,6 +493,8 @@ def topic3(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS, gam
     for kernel in KERNELS:
         result[kernel]["acc_by_round"] = [float(v) for v in curves[kernel]]
     result["rbf"]["nearest_label_agree"] = {"min": min(agree), "mean": float(np.mean(agree))}
+    result["rbf"]["self_weight_median"] = float(np.median(np.diag(
+        graph.transition(graph.rbf(X, 20)))))
 
     def mean_acc(kernel, **kw):
         return float(np.mean([evaluate.propagation(s, kernel, X=X, y=y, **kw)["acc"]

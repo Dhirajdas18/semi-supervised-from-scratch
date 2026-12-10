@@ -93,3 +93,10 @@ def test_history_and_diffs():
 def test_bad_settings(kw):
     with pytest.raises(ValueError):
         LabelPropagation(**kw)
+
+
+def test_closed_form_refuses_ill_conditioned():
+    # RBF gamma 20: T is almost the identity, so I - T_UU is singular to float64 (cond ~1e33)
+    # and the solve returns huge, negative "beliefs". Refuse rather than return noise.
+    with pytest.raises(ValueError, match="ill-conditioned"):
+        closed_form(graph.transition(graph.rbf(X, 20)), partial(4))

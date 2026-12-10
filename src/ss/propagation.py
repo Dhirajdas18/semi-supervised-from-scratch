@@ -90,4 +90,8 @@ def closed_form(T, y):
     F[L] = Y[L]
     A = np.eye(U.sum()) - T[np.ix_(U, U)]
     F[U] = np.linalg.solve(A, T[np.ix_(U, L)] @ Y[L])
+    # true beliefs are >= 0 and each row sums to at most 1; anything else is rounding blown up
+    # by a nearly singular I - T_UU (e.g. RBF with a large gamma, where T is almost I)
+    if (F[U] < -1e-9).any() or (F[U].sum(axis=1) > 1 + 1e-6).any():
+        raise ValueError("closed form is ill-conditioned here: I - T_UU is singular to float64")
     return _normalise(F)

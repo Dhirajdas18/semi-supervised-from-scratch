@@ -200,9 +200,10 @@ With γ = 20 a picture's weight on itself is almost everything: the median self-
 blows it back up to sum to 1. What is left is the label of whichever labelled picture is closest,
 because that weight dwarfs all others. On every draw, at least 99.8% of the 1,747 get the same
 label as their single nearest labelled picture. The next rounds change almost nothing, so the stop
-rule ends the run early (after 2 rounds on 4 draws) or creeps along to 1,000 rounds. The fixed
-point the rounds would eventually reach scores lower: the closed form gives 75.2%, against 83.0%
-where the rounds stop.
+rule ends the run early (after 2 rounds on 4 draws) or creeps along to 1,000 rounds. Where the
+rounds would end up if left to run is unknown: with $T$ this close to the identity,
+$I - T_{UU}$ is singular to 64-bit floating point, the closed-form solve returns huge negative
+"beliefs", and the code refuses to report it.
 
 ### Other graph settings (shown only; not used to pick)
 
