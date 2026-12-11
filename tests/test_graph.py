@@ -53,3 +53,20 @@ def test_unreachable_rows_zero_and_counted():
     labelled = np.array([True, False, False, False, False])
     assert graph.unreachable(graph.transition(W), labelled).tolist() == [False, False, False,
                                                                          True, True]
+
+
+def test_normalised_matches_scipy():
+    from scipy.sparse.csgraph import laplacian
+
+    for W in (graph.knn(X, 7), graph.rbf(X, 20)):
+        L = -laplacian(W, normed=True)
+        np.fill_diagonal(L, 0)
+        assert np.abs(graph.normalised(W) - L).max() < 1e-12
+
+
+def test_normalised_zero_degree_finite():
+    W = graph.knn(X, 7)
+    W0 = W - np.diag(np.diag(W))
+    assert (W0.sum(axis=0) == 0).sum() == 62  # pictures no other picture lists
+    S = graph.normalised(W)
+    assert np.isfinite(S).all() and (np.diag(S) == 0).all()

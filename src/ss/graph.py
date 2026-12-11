@@ -50,3 +50,15 @@ def unreachable(T, labelled):
         if (new == reach).all():
             return ~reach
         reach = new
+
+
+def normalised(W):
+    """S = D^-1/2 W0 D^-1/2, scikit-learn's LabelSpreading graph: W0 is W without self-links and
+    D holds W0's column sums (how many pictures list each one, SciPy's normed Laplacian); a zero
+    sum becomes 1 so a picture nobody lists stays finite."""
+    W0 = np.array(W, float)
+    np.fill_diagonal(W0, 0)
+    d = W0.sum(axis=0)
+    d[d == 0] = 1
+    s = 1 / np.sqrt(d)
+    return s[:, None] * W0 * s[None, :]
