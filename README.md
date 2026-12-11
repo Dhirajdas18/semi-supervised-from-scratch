@@ -228,8 +228,9 @@ scikit-learn's own `kernel="knn"` scores within 0.28 points of ours on average.
 Same two graphs as label propagation, with two changes taken from scikit-learn's
 `LabelSpreading`, settings fixed in advance at its defaults (α = 0.2, at most 30 rounds):
 
-- **Normalised on both sides.** Links to self are dropped ($W_{ii} = 0$), $d_j$ counts how many
-  pictures link to $j$, and $S_{ij} = W_{ij} / \sqrt{d_i d_j}$.
+- **Normalised on both sides.** Links to self are dropped ($W_{ii} = 0$), $d_j = \sum_i W_{ij}$
+  is the total weight of links into $j$ (for nearest neighbours: how many pictures list $j$), and
+  $S_{ij} = W_{ij} / \sqrt{d_i d_j}$.
 - **Soft clamping.** Labelled pictures are not reset. Every picture, labelled or not, keeps a
   share α of what flows in from its neighbours and gets $1 - \alpha$ of its given label back:
 
@@ -256,14 +257,16 @@ which is always solvable here: $S$ has no eigenvalue above 1 in size, and α < 1
   self-weight 0.999999998). Spreading's graph has no self-links at all, and the same γ now gives
   the best 50-label result in this repo so far.
 - **Nearest neighbours:** a tie with propagation on average (−0.5 points, ahead on 12 of 20).
-  Spreading stops after 6 rounds; propagation runs to its 1,000-round limit.
+  Spreading stops after 6 rounds; propagation runs to its 1,000-round limit on 18 of 20 draws.
 - **Overruled labels:** none. At α = 0.2 a labelled picture keeps 80% of its own label each
   round, and on no draw did the neighbours outvote it.
 - **Closed form:** 91.4% on the nearest-neighbour graph and 92.9% on RBF, against 90.0% and
-  92.8% after the stop rule. The rounds stop when the total change is below 0.001, slightly short
-  of the limit.
-- 14.9 pictures per draw still have no path to a label on the nearest-neighbour graph, as in
-  propagation.
+  92.8% after the stop rule.
+- **Why the nearest-neighbour rounds trail their closed form:** when they stop after 6 rounds,
+  51.8 hidden pictures per draw still have all-zero beliefs and get the first digit by default.
+  14.9 of them have no path to any label (as with label propagation); the rest are reachable but
+  more than 6 links from the nearest label, so no belief has reached them yet. On RBF every
+  picture is linked to every other, and no row is left at zero.
 
 ### Round by round
 
@@ -271,7 +274,7 @@ which is always solvable here: $S$ has no eigenvalue above 1 in size, and α < 1
 
 Spreading settles within 7 rounds on every draw. On the nearest-neighbour graph it climbs like
 propagation (23.5% after round 1, 83.0% after round 4) and stops at 90.0%, below propagation's
-94.3% peak at round 14. As in topic 3, that peak can only be found with the hidden labels.
+94.3% peak at round 14. As with label propagation, that peak can only be found with the hidden labels.
 
 ### Other values of α (shown only; not used to pick)
 
@@ -279,13 +282,14 @@ propagation (23.5% after round 1, 83.0% after round 4) and stops at 90.0%, below
 
 Larger α (more trust in the neighbours) scores higher on both graphs: up to 91.7% at α = 0.8 for
 nearest neighbours and 94.3% at α = 0.99 for RBF. Picking α this way would use the hidden labels,
-so the headline stays at 0.2. Very small α leaves the labels almost where they started: 70.9% at
-α = 0.01 on the nearest-neighbour graph.
+so the headline stays at 0.2. Very small α makes each round's change tiny, so the stop rule fires
+early: at α = 0.01 on the nearest-neighbour graph 480 hidden pictures per draw are still at zero
+when it stops, and accuracy (70.9%) falls below the floor.
 
 ### Same answers as scikit-learn
 
 On all 40 runs (20 draws × both graphs) the number of rounds and every picture's label equal
-`LabelSpreading`, and the belief rows agree to 3.3e-16. As in topic 3, the nearest-neighbour check
+`LabelSpreading`, and the belief rows agree to 3.3e-16. As with label propagation, the nearest-neighbour check
 feeds our graph to scikit-learn because of the 46 tie rows.
 
 ## Quick start

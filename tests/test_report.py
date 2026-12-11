@@ -69,8 +69,10 @@ def test_topic4_writes_outputs(tmp_path):
         assert d["vs_prop"]["min"] <= d["vs_prop"]["mean"] <= d["vs_prop"]["max"]
         assert len(d["acc_by_round"]) == 30 and len(d["prop_acc_by_round"]) == 1000
         assert 0 <= d["converged"] <= 2 and d["overruled"] >= 0
+        assert d["zero_rows"] >= d["unreachable"] - 1e-9
     assert data["knn"]["closed_acc"] is not None
     assert data["sweep"]["alpha"]["values"] == [0.2, 0.9]
     assert len(data["sweep"]["alpha"]["knn"]) == 2 and len(data["sweep"]["alpha"]["rbf"]) == 2
+    assert len(data["sweep"]["alpha"]["knn_zero_rows"]) == 2
     m = data["sklearn_match"]
     assert m["draws"] == 4 and m["exact"] + m["stop_ties"] == 4 and m["max_dist_diff"] < 1e-9

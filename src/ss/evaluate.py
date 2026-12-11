@@ -114,6 +114,9 @@ def spreading(seed: int, kernel: str = "knn", X=None, y=None, **kw) -> dict:
         "n_iter": ls.n_iter_,
         "converged": ls.converged_,
         "overruled": ls.overruled_,
+        # hidden pictures no belief had reached when the rounds stopped (closest label too many
+        # links away, or no path at all): an all-zero row, so they get classes_[0] by default
+        "zero_rows": int((ls.label_distributions_[rest].sum(axis=1) == 0).sum()),
         "unreachable": int(ls.unreachable_.sum()),
         "floor_acc": floor(seed, X=X, y=y)["acc"],
         "model": ls,

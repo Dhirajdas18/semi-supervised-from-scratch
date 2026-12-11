@@ -652,6 +652,7 @@ def topic4(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
             runs[kernel].append(r)
         summ = _prop_summary(runs[kernel])
         summ["overruled"] = float(np.mean([r["overruled"] for r in runs[kernel]]))
+        summ["zero_rows"] = float(np.mean([r["zero_rows"] for r in runs[kernel]]))
         summ["vs_prop"] = {"mean": float(np.mean(vs_prop)), "min": min(vs_prop),
                            "max": max(vs_prop), "wins": int(sum(d > 0 for d in vs_prop)),
                            "per_seed": vs_prop}
@@ -660,12 +661,13 @@ def topic4(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
         summ["prop_acc_by_round"] = [float(v) for v in np.mean(prop_curve, axis=0)]
         result[kernel] = summ
 
-    result["sweep"] = {
-        "alpha": {"values": list(alphas),
-                  **{k: [float(np.mean([evaluate.spreading(s, k, X=X, y=y, alpha=a)["acc"]
-                                        for s in seeds])) for a in alphas] for k in KERNELS}},
-        "note": "shown only; alpha stays at scikit-learn's default 0.2",
-    }
+    sweep = {"values": list(alphas)}
+    for k in KERNELS:
+        rs = [[evaluate.spreading(s, k, X=X, y=y, alpha=a) for s in seeds] for a in alphas]
+        sweep[k] = [float(np.mean([r["acc"] for r in row])) for row in rs]
+        sweep[f"{k}_zero_rows"] = [float(np.mean([r["zero_rows"] for r in row])) for row in rs]
+    result["sweep"] = {"alpha": sweep,
+                       "note": "shown only; alpha stays at scikit-learn's default 0.2"}
     result["sklearn_match"] = _spreading_match(runs, X)
     _rounds_chart_t4(result, result["knn"]["floor"]["mean"], fig_dir, animate)
     _spread_gain_chart(result, fig_dir, animate)

@@ -98,4 +98,7 @@ def test_spreading_scores_only():
     assert a["acc"] == (ls.transduction_[rest] == Y[rest]).mean()  # the 1,747 only
     assert a["n_iter"] == ls.n_iter_ and a["converged"] == ls.converged_
     assert a["overruled"] == ls.overruled_ and a["unreachable"] == ls.unreachable_.sum()
+    # hidden pictures no belief reached by the time the rounds stopped: they default to classes_[0]
+    zero = ls.label_distributions_.sum(axis=1) == 0
+    assert a["zero_rows"] == zero[rest].sum() >= ls.unreachable_[rest].sum()
     assert 0.5 < a["closed_acc"] <= 1
