@@ -102,3 +102,26 @@ def test_spreading_scores_only():
     zero = ls.label_distributions_.sum(axis=1) == 0
     assert a["zero_rows"] == zero[rest].sum() >= ls.unreachable_[rest].sum()
     assert 0.5 < a["closed_acc"] <= 1
+
+
+def test_methods_see_only_given_labels():
+    from ss import graph
+
+    lab = data.draw(5, n=30)
+    T = graph.transition(graph.rbf(X, 20.0))
+    S = graph.normalised(graph.rbf(X, 20.0))
+    y2 = np.random.default_rng(1).permutation(Y)
+    y2[lab] = Y[lab]
+    a, b = evaluate.methods(lab, X, Y, T, S), evaluate.methods(lab, X, y2, T, S)
+    assert set(a) == {"softmax", "self_training", "propagation", "spreading"}
+    for m in a:
+        assert len(a[m]) == len(Y) and (a[m] == b[m]).all(), m
+
+
+def test_equal_labels():
+    ns = [10, 20, 30, 50]
+    assert evaluate.equal_labels(ns, [0.5, 0.6, 0.7, 0.8], 0.7) == 30  # grid hit
+    assert evaluate.equal_labels(ns, [0.5, 0.6, 0.7, 0.8], 0.75) == 40  # halfway 30..50
+    assert evaluate.equal_labels(ns, [0.5, 0.9, 0.7, 0.95], 0.8) == 17.5  # first crossing
+    assert evaluate.equal_labels(ns, [0.5, 0.6, 0.7, 0.8], 0.81) is None  # never reached
+    assert evaluate.equal_labels(ns, [0.5, 0.6, 0.7, 0.8], 0.4) == 10  # already at the start

@@ -156,3 +156,32 @@ def cv_alpha(X, y, alphas, folds: int = 5, seed: int = 0) -> float:
         scores.append(hits)
     best = max(scores)
     return max(a for a, s in zip(alphas, scores, strict=True) if s == best)
+
+
+def methods(lab, X, y, T, S) -> dict:
+    """Every method's guess for every picture, fitted from y[lab] only (all other labels -1).
+
+    Fixed defaults, none picked from scores: softmax alpha 1, self-training threshold 0.75,
+    propagation on T and spreading on S (scikit-learn's RBF gamma 20 graphs), alpha 0.2.
+    """
+    lab = np.asarray(lab)
+    partial = np.full(len(y), -1)
+    partial[lab] = np.asarray(y)[lab]
+    return {
+        "softmax": Softmax(alpha=1.0).fit(X[lab], partial[lab]).predict(X),
+        "self_training": SelfTraining().fit(X, partial).predict(X),
+        "propagation": LabelPropagation().fit_graph(T, partial).transduction_,
+        "spreading": LabelSpreading().fit_graph(S, partial).transduction_,
+    }
+
+
+def equal_labels(ns, accs, target):
+    """Labels at which the curve (ns, accs) first reaches target, linear between points;
+    None if it never does."""
+    for i, (n, a) in enumerate(zip(ns, accs, strict=True)):
+        if a >= target:
+            if i == 0:
+                return n
+            n0, a0 = ns[i - 1], accs[i - 1]
+            return n0 + (n - n0) * (target - a0) / (a - a0)
+    return None
