@@ -360,10 +360,11 @@ scikit-learn picks the same pictures as our code in 5 of 5 rounds.
 
 ### Putting it together: every method from 10 to 200 labels
 
-Every method runs at its scikit-learn default, none picked from the scores above: softmax alone
-(α = 1), self-training (threshold 0.75), label propagation and label spreading (RBF graph,
-γ = 20; spreading α = 0.2), and active learning (entropy, label spreading, 10 random then 5 at
-a time). Each draw uses the 497-picture scoring set of the active-learning section. The random
+Every method runs at a setting fixed in advance, none picked from the scores above: softmax
+alone (α = 1, as for the floor), and scikit-learn's defaults for the rest: self-training
+(threshold 0.75), label propagation and label spreading (RBF graph, γ = 20; spreading α = 0.2);
+active learning as in the section above (entropy, label spreading, 10 random then 5 at a time).
+Each draw uses the 497-picture scoring set of the active-learning section. The random
 labels at 20 are the random labels at 10 plus 10 more, and so on up to 200, so each curve shows
 one set of labels growing. The 50-label point equals the random baseline of the section above.
 
@@ -388,8 +389,8 @@ one set of labels growing. The 50-label point equals the random baseline of the 
 - **The gains shrink after 20 labels.** Spreading is 20.2 points above softmax at 20 labels and
   5.3 at 200; asking adds 7.9 points over random labels at 20 and 0.8 at 200.
 - **The ceiling line is softmax's.** Softmax with all 1,797 labels scores 96.8% by 5-fold
-  cross-validation on a different scoring set; label spreading passes it at 150 labels (96.9%)
-  because it also uses the unlabelled pictures.
+  cross-validation on a different scoring set; label spreading reaches 96.9% at 150 labels and
+  98.4% with asked-for labels at 200, though these are means on the 497, not a tested crossing.
 
 ### 50 asked-for labels are worth about 100 random ones
 

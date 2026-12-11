@@ -1,6 +1,6 @@
 import json
 
-from ss.report import topic1, topic2, topic3, topic4, topic5, topic6
+from ss.report import _median_or_none, topic1, topic2, topic3, topic4, topic5, topic6
 
 
 def test_topic1_writes_outputs(tmp_path):
@@ -120,3 +120,8 @@ def test_topic6_writes_outputs(tmp_path):
         assert d["methods"]["spreading"]["per_seed"][s][1] == t5
         t5 = active.run(s, "entropy", X=X, y=y)["acc"][-1]
         assert d["methods"]["active"]["per_seed"][s][1] == t5
+
+
+def test_median_or_none():
+    assert _median_or_none([50, None, 100]) == 100
+    assert _median_or_none([50, None, None]) is None

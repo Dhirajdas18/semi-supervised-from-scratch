@@ -930,9 +930,10 @@ def _equal_chart(result, fig_dir, animate) -> None:
     vals = np.array([cap if v is None else v for v in per])
     ax2.scatter(vals, np.random.default_rng(0).uniform(-0.3, 0.3, len(vals)),
                 color=[plots.MUTED if v is None else plots.SERIES[6] for v in per], s=24)
-    ax2.axvline(e["median"], color=plots.TEXT, lw=1.5)
-    ax2.text(e["median"], 0.42, f"median {e['median']:.0f}", ha="center", fontsize=9,
-             color=plots.TEXT)
+    if e["median"] is not None:
+        ax2.axvline(e["median"], color=plots.TEXT, lw=1.5)
+        ax2.text(e["median"], 0.42, f"median {e['median']:.0f}", ha="center", fontsize=9,
+                 color=plots.TEXT)
     ax2.set_ylim(-0.6, 0.6)
     ax2.set_yticks([])
     ax2.set_xlim(40, cap * 1.1)
@@ -945,6 +946,13 @@ def _equal_chart(result, fig_dir, animate) -> None:
     ax2.set_title("Each of the 20 draws", fontsize=11)
     fig.tight_layout()
     plots.save(fig, fig_dir, "t6_equal", animate)
+
+
+def _median_or_none(eq):
+    """Median with never-reached draws (None) above every reached one; None if that is where
+    the median falls (more than half never reached)."""
+    m = float(np.median([v if v is not None else np.inf for v in eq]))
+    return None if np.isinf(m) else m
 
 
 def topic6(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
@@ -997,7 +1005,7 @@ def topic6(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
     result["equal"] = {
         "per_seed": eq, "never": len(eq) - len(reached),
         # draws that never get there count as above every reached value for the median
-        "median": float(np.median([v if v is not None else np.inf for v in eq])),
+        "median": _median_or_none(eq),
         "min": min(reached) if reached else None, "max": max(reached) if reached else None,
         "mean_curve": {"target": mean_t, "n": evaluate.equal_labels(
             labels, result["methods"]["spreading"]["by_labels"]["mean"], mean_t)},

@@ -177,7 +177,7 @@ def methods(lab, X, y, T, S) -> dict:
 
 def equal_labels(ns, accs, target):
     """Labels at which the curve (ns, accs) first reaches target, linear between points;
-    None if it never does."""
+    None if it never does. Already there at ns[0] returns ns[0] (the true crossing may be lower)."""
     for i, (n, a) in enumerate(zip(ns, accs, strict=True)):
         if a >= target:
             if i == 0:
