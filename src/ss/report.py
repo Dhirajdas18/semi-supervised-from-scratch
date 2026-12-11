@@ -840,3 +840,167 @@ def topic5(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS, sta
     _active_sweep_chart(result["sweep"], fig_dir, animate)
     (data_dir / "t5.json").write_text(json.dumps(result, indent=1))
     return result
+
+
+LABELS = (10, 20, 30, 50, 75, 100, 150, 200)  # fixed before any topic 6 run
+METHODS = {"softmax": "softmax only", "self_training": "self-training",
+           "propagation": "label propagation", "spreading": "label spreading",
+           "active": "asked for + spreading"}
+
+
+def _stats(v) -> dict:
+    return {"mean": float(np.mean(v)), "min": float(min(v)), "max": float(max(v))}
+
+
+def _all_curve_chart(result, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(10, 4.8))
+    ns = result["labels"]
+    ceil = result["ceiling"]
+    ax.axhline(ceil, color=plots.MUTED, ls=":", lw=1.2)
+    ax.text(ns[0], ceil + 0.005,
+            f"all 1,797 labels: {ceil:.1%} (5-fold CV, a different scoring set)",
+            fontsize=8.5, color=plots.TEXT_2, va="bottom")
+    for i, (m, label) in enumerate(METHODS.items()):
+        acc = result["methods"][m]["by_labels"]["mean"]
+        ls = "--" if m == "softmax" else "-"
+        ax.plot(ns, acc, color=plots.SERIES[i], lw=2, ls=ls, marker="o", ms=4, label=label)
+    ax.legend(loc="lower right", frameon=False, fontsize=9)
+    ax.set_xscale("log")
+    ax.set_xticks(ns, [str(n) for n in ns])
+    ax.minorticks_off()
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    ax.set_xlabel("labels used (log scale)")
+    ax.set_ylabel("mean accuracy on the 497 (20 draws)")
+    ax.set_title("Accuracy against number of labels, every method")
+    plots.save(fig, fig_dir, "t6_curve", animate)
+
+
+def _all_gain_chart(result, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(10, 4.2))
+    ax.axhline(0, color=plots.MUTED, lw=1)
+    groups = [m for m in METHODS if m != "softmax"]
+    for x, m in enumerate(groups):
+        d = result["methods"][m]["gain_at_50"]
+        g = np.array(d["per_seed"])
+        ax.scatter(x + np.linspace(-0.15, 0.15, len(g)), g, s=20, color=plots.SERIES[6],
+                   zorder=3)
+        ax.plot([x - 0.25, x + 0.25], [d["mean"], d["mean"]], color=plots.TEXT, lw=2)
+        ax.text(x + 0.27, d["mean"], f"{d['mean']:+.1%}\n{d['wins']} of {len(g)}",
+                va="center", fontsize=8.5, color=plots.TEXT)
+    ax.set_xticks(range(len(groups)), [METHODS[m] for m in groups], fontsize=9)
+    ax.set_xlim(-0.5, len(groups) - 0.2)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+    ax.set_ylabel("accuracy at 50 labels:\nmethod minus softmax only (same draw)")
+    ax.set_title("What each method adds to 50 labels, draw by draw")
+    plots.save(fig, fig_dir, "t6_gain", animate)
+
+
+def _equal_chart(result, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    e = result["equal"]
+    ns = result["labels"]
+    rand = result["methods"]["spreading"]["by_labels"]["mean"]
+    act = result["methods"]["active"]["by_labels"]["mean"]
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(10, 4.2), width_ratios=[1.6, 1])
+    # a legend, not line-end labels: the two lines end within a point of each other
+    ax.plot(ns, act, color=plots.SERIES[4], lw=2, marker="o", ms=4, label="asked for (entropy)")
+    ax.plot(ns, rand, color=plots.MUTED, ls="--", lw=1.8, marker="o", ms=4, label="random labels")
+    ax.legend(loc="upper left", frameon=False, fontsize=9)
+    t, n_eq = e["mean_curve"]["target"], e["mean_curve"]["n"]
+    if n_eq is not None:
+        ax.plot([50, n_eq], [t, t], color=plots.TEXT, lw=1, ls=":")
+        ax.plot([n_eq, n_eq], [ax.get_ylim()[0], t], color=plots.TEXT, lw=1, ls=":")
+        ax.annotate(f"50 asked for ≈ {n_eq:.0f} random", (n_eq, t), xytext=(-8, -80),
+                    textcoords="offset points", ha="right", fontsize=9, color=plots.TEXT)
+    ax.set_xscale("log")
+    ax.set_xticks(ns, [str(n) for n in ns])
+    ax.minorticks_off()
+    ax.set_xlim(ns[0] * 0.9, ns[-1] * 1.1)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    ax.set_xlabel("labels used (log scale)")
+    ax.set_ylabel("mean accuracy on the 497 (20 draws)")
+    ax.set_title("Label spreading: asked-for vs random labels", fontsize=11)
+    per = e["per_seed"]
+    cap = ns[-1] * 1.15  # where draws that never get there are drawn
+    vals = np.array([cap if v is None else v for v in per])
+    ax2.scatter(vals, np.random.default_rng(0).uniform(-0.3, 0.3, len(vals)),
+                color=[plots.MUTED if v is None else plots.SERIES[6] for v in per], s=24)
+    ax2.axvline(e["median"], color=plots.TEXT, lw=1.5)
+    ax2.text(e["median"], 0.42, f"median {e['median']:.0f}", ha="center", fontsize=9,
+             color=plots.TEXT)
+    ax2.set_ylim(-0.6, 0.6)
+    ax2.set_yticks([])
+    ax2.set_xlim(40, cap * 1.1)
+    ticks = [n for n in (50, 100, 150, 200) if n <= ns[-1]]
+    ax2.set_xticks([*ticks, cap], [*map(str, ticks), f">{ns[-1]}"])
+    if e["never"]:
+        ax2.text(cap, -0.5, f"{e['never']} never", ha="center", fontsize=8.5,
+                 color=plots.TEXT_2)
+    ax2.set_xlabel("random labels needed to match 50 asked for")
+    ax2.set_title("Each of the 20 draws", fontsize=11)
+    fig.tight_layout()
+    plots.save(fig, fig_dir, "t6_equal", animate)
+
+
+def topic6(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
+           labels=LABELS) -> dict:
+    from ss import graph
+
+    labels = list(labels)
+    if 50 not in labels:
+        raise ValueError("labels must include 50")
+    i50 = labels.index(50)
+    plots.style()
+    fig_dir, data_dir = out / "img", out / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    X, y = data.load()
+    W = graph.rbf(X, 20.0)  # one graph for all draws: labels don't change it
+    T, S = graph.transition(W), graph.normalised(W)
+    per = {m: [] for m in METHODS}  # per draw: accuracy at each label count
+    for s in seeds:
+        score, pool = data.split(s, y)
+        seq = active.order(s, pool)
+        rows = {m: [] for m in METHODS if m != "active"}
+        for n in labels:
+            for m, guess in evaluate.methods(seq[:n], X, y, T, S).items():
+                rows[m].append(float((guess[score] == y[score]).mean()))
+        a = active.run(s, "entropy", X=X, y=y, S=S, split=(score, pool), budget=labels[-1])
+        rows["active"] = [a["acc"][a["n_labels"].index(n)] for n in labels]
+        for m, v in rows.items():
+            per[m].append(v)
+    result = {"labels": labels, "seeds": len(per["softmax"]), "methods": {}}
+    for m, rs in per.items():
+        arr = np.array(rs)
+        d = {"by_labels": {k: [float(f(arr[:, j])) for j in range(len(labels))]
+                           for k, f in (("mean", np.mean), ("min", np.min), ("max", np.max))},
+             "per_seed": rs}
+        if m != "softmax":
+            g = arr - np.array(per["softmax"])
+            d["gain_by_labels"] = [float(v) for v in g.mean(axis=0)]
+            d["gain_at_50"] = {**_stats(g[:, i50]), "per_seed": g[:, i50].tolist(),
+                               "wins": int((g[:, i50] > 0).sum())}
+        result["methods"][m] = d
+    targets = [r[i50] for r in per["active"]]
+    eq = [evaluate.equal_labels(labels, r, t) for r, t in zip(per["spreading"], targets,
+                                                                strict=True)]
+    reached = [v for v in eq if v is not None]
+    mean_t = float(np.mean(targets))
+    result["equal"] = {
+        "per_seed": eq, "never": len(eq) - len(reached),
+        # draws that never get there count as above every reached value for the median
+        "median": float(np.median([v if v is not None else np.inf for v in eq])),
+        "min": min(reached) if reached else None, "max": max(reached) if reached else None,
+        "mean_curve": {"target": mean_t, "n": evaluate.equal_labels(
+            labels, result["methods"]["spreading"]["by_labels"]["mean"], mean_t)},
+    }
+    result["ceiling"] = evaluate.ceiling()["mean"]
+    _all_curve_chart(result, fig_dir, animate)
+    _all_gain_chart(result, fig_dir, animate)
+    _equal_chart(result, fig_dir, animate)
+    (data_dir / "t6.json").write_text(json.dumps(result, indent=1))
+    return result

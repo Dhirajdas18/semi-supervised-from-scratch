@@ -1,6 +1,6 @@
 import json
 
-from ss.report import topic1, topic2, topic3, topic4, topic5
+from ss.report import topic1, topic2, topic3, topic4, topic5, topic6
 
 
 def test_topic1_writes_outputs(tmp_path):
@@ -95,3 +95,27 @@ def test_topic5_writes_outputs(tmp_path):
     assert 0 < ds["start"] <= 10 and 0 <= ds["missing_draws"]["entropy_50"] <= 2
     assert data["sweep"]["starts"] == [10, 20] and len(data["sweep"]["gain"]["5"]) == 2
     assert data["sklearn_example"] == {"rounds": 5, "equal": 5}
+
+
+def test_topic6_writes_outputs(tmp_path):
+    from ss import active, data
+
+    topic6(tmp_path, animate=False, seeds=range(2), labels=(10, 50))
+    for name in ("t6_curve", "t6_gain", "t6_equal"):
+        assert (tmp_path / "img" / f"{name}.png").exists()
+    d = json.loads((tmp_path / "data" / "t6.json").read_text())
+    assert d["labels"] == [10, 50] and set(d["methods"]) == {
+        "softmax", "self_training", "propagation", "spreading", "active"}
+    for m, v in d["methods"].items():
+        b = v["by_labels"]
+        assert all(lo <= mu <= hi for lo, mu, hi in zip(b["min"], b["mean"], b["max"], strict=True))
+        if m != "softmax":
+            assert 0 <= v["gain_at_50"]["wins"] <= 2
+    assert len(d["equal"]["per_seed"]) == 2 and 0 < d["ceiling"] < 1
+    # random labels + spreading at 50 = topic 5's random baseline on the same draw
+    X, y = data.load()
+    for s in range(2):
+        t5 = active.run(s, "random", X=X, y=y)["acc"][-1]
+        assert d["methods"]["spreading"]["per_seed"][s][1] == t5
+        t5 = active.run(s, "entropy", X=X, y=y)["acc"][-1]
+        assert d["methods"]["active"]["per_seed"][s][1] == t5
