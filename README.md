@@ -8,7 +8,8 @@ scikit-learn on the same data.
 **Live lab:** [dhirajdas18.github.io/semi-supervised-from-scratch](https://dhirajdas18.github.io/semi-supervised-from-scratch/):
 label digits on a map of all 1,797 and watch the model's guesses for the rest change, or pick
 self-training (see which pseudo-labels go wrong), label propagation or label spreading (see labels
-spread to neighbouring pictures).
+spread to neighbouring pictures), or press "Suggest next" to be shown the picture the model is
+least sure about.
 
 ## Features
 
@@ -16,7 +17,7 @@ spread to neighbouring pictures).
 - [x] Self-training: pseudo-labels by confidence threshold or top-k, and the wrong ones that stick; same pseudo-labels as scikit-learn's `SelfTrainingClassifier` on 40 of 40 runs
 - [x] Label propagation: an affinity graph (RBF or nearest neighbours) with labels clamped; same answers as scikit-learn's `LabelPropagation` on 40 of 40 runs
 - [x] Label spreading: a normalised graph with soft clamping; same answers as scikit-learn's `LabelSpreading` on 40 of 40 runs
-- [ ] Active learning: ask for the label the model is least sure about (least confidence, margin, entropy)
+- [x] Active learning: ask for the label the model is least sure about (least confidence, margin, entropy); same picks as scikit-learn's digits active-learning example
 - [ ] Putting it together: accuracy against number of labels for every method
 
 **Rules for every number here.** The 1,747 hidden labels are used only to score, never to choose a
@@ -292,6 +293,71 @@ On all 40 runs (20 draws × both graphs) the number of rounds and every picture'
 `LabelSpreading`, and the belief rows agree to 3.3e-16. As with label propagation, the nearest-neighbour check
 feeds our graph to scikit-learn because of the 46 tie rows.
 
+### Active learning: ask for the labels the model is least sure about
+
+So far the 50 labelled pictures were random. Here the model chooses them. Start from 10 random
+labels, fit, ask for the true labels of the 5 pictures the model is least sure about, refit,
+and repeat until 50 labels are used. "Least sure" has three standard readings of a picture's
+beliefs $p$ (one number per digit, summing to 1):
+
+$$\text{least confidence} = 1 - \max_c p_c, \qquad \text{margin} = -(p_{(1)} - p_{(2)}), \qquad \text{entropy} = -\sum_c p_c \log p_c$$
+
+where $p_{(1)}, p_{(2)}$ are the two largest beliefs. Higher means less sure in all three. A
+picture no label has reached yet (all beliefs zero) is asked about first.
+
+The model that chooses and is scored is label spreading with scikit-learn's default settings
+(RBF graph, γ = 20, α = 0.2); softmax on the labelled pictures alone is shown as a second
+chooser. Start size 10 and batch size 5 are fixed in advance, following scikit-learn's digits
+active-learning example.
+
+**A fixed scoring set.** Active learning picks the hardest pictures, so scoring on "whatever is
+still unlabelled" would score each method on a different, easier or harder, set. Each draw
+therefore sets aside 497 pictures (stratified by digit) that no method may ask about; labels come
+from the other 1,300, and every number in this section is accuracy on those 497. The random
+baseline uses the same draw, the same 10 starting labels and the same scoring set.
+
+### Asking beats random labels on 19 of 20 draws
+
+<a href="docs/img/t5_curve.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t5_curve.png"><img src="docs/img/t5_curve.gif" alt="Mean accuracy on the 497 against labels used, 10 to 50. Label spreading: all three asked-for strategies rise from 56.9% at 10 labels to 95.5 to 96.2% at 50, random rises to 91.4%. Softmax: margin reaches 86.4%, least confidence 81.6%, random 77.0%, entropy 75.7%"></picture></a>
+
+| Chooser and scorer | Strategy | Accuracy at 50 labels | Asked − random (same draw) | Draws better |
+|---|---|---|---|---|
+| label spreading | random | 91.4% (84.1–95.0%) | | |
+| label spreading | least confidence | 96.2% (93.2–97.8%) | +4.7 points (−0.4 to +9.5) | 19 of 20 |
+| label spreading | margin | 95.7% (92.6–98.8%) | +4.3 points (−2.4 to +10.5) | 18 of 20 |
+| label spreading | entropy | 95.5% (93.0–98.4%) | +4.1 points (0.0 to +8.9) | 19 of 20 |
+| softmax | random | 77.0% (65.6–86.1%) | | |
+| softmax | least confidence | 81.6% (74.0–86.1%) | +4.6 points (−3.8 to +17.1) | 17 of 20 |
+| softmax | margin | 86.4% (83.1–90.1%) | +9.4 points (−0.6 to +20.5) | 19 of 20 |
+| softmax | entropy | 75.7% (68.8–82.7%) | −1.3 points (−15.7 to +14.5) | 8 of 20 |
+
+<a href="docs/img/t5_gain.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t5_gain.png"><img src="docs/img/t5_gain.gif" alt="Accuracy at 50 labels, asked for minus random on the same draw, 20 dots per strategy. Spreading: least confidence plus 4.7 (19 of 20), margin plus 4.3 (18 of 20), entropy plus 4.1 (19 of 20). Softmax: least confidence plus 4.6 (17 of 20), margin plus 9.4 (19 of 20), entropy minus 1.3 (8 of 20)"></picture></a>
+
+- **With label spreading all three strategies work**, and they end within a point of each other.
+  Entropy reaches 91.3% with 30 labels, about what 50 random labels give (91.4%).
+- **With softmax the strategy matters:** margin gains 9.4 points, entropy loses 1.3 on average
+  and is worse than random on 12 of 20 draws. Why entropy fails here was not tested.
+- **Digits seen.** 10 random labels cover 6.6 of the 10 digits on average, and every one of the
+  20 draws starts with at least one digit missing. At 50 labels, random labels still miss a digit
+  on 1 draw, entropy-chosen labels on none.
+- The 497-picture scoring set is not the 1,747 of the sections above, so these numbers are not
+  directly comparable with them.
+
+### Start size and batch size (shown only; not used to pick)
+
+<a href="docs/img/t5_sweep.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t5_sweep.png"><img src="docs/img/t5_sweep.gif" alt="Entropy minus random at 50 labels, mean of 20 draws, against start size 5, 10, 20, 30. One at a time: plus 3.9, 5.1, 4.0, 3.7 points. Five at a time: plus 2.6, 4.1, 3.4, 3.1. Ten at a time: plus 2.0, 3.3, 2.7, 2.3"></picture></a>
+
+Asking one picture at a time gains most (+5.1 points with a start of 10) and ten at a time least
+(+3.3); with smaller batches each answer updates the model before the next question, though
+that reason was not tested separately. Every combination tried
+beats random on average. The headline stays at start 10, 5 at a time, fixed before these runs.
+
+### Same picks as scikit-learn's example
+
+scikit-learn's digits active-learning example (330 pictures, 40 labelled, label spreading with
+γ = 0.25 on the raw 0–16 pixels, the 5 highest-entropy pictures per round, 5 rounds) re-run with
+scikit-learn picks the same pictures as our code in 5 of 5 rounds.
+
 ## Quick start
 
 ```bash
@@ -301,6 +367,7 @@ uv run ss report 1   # rebuilds docs/img and docs/data for topic 1
 uv run ss report 2   # topic 2: self-training (about a minute)
 uv run ss report 3   # topic 3: label propagation (about 3 minutes)
 uv run ss report 4   # topic 4: label spreading (about a minute)
+uv run ss report 5   # topic 5: active learning (about a minute)
 ```
 
 ```python
@@ -327,6 +394,10 @@ lp.transduction_, lp.label_distributions_, lp.n_iter_, lp.converged_
 from ss.spreading import LabelSpreading
 ls = LabelSpreading(kernel="rbf", alpha=0.2).fit(X, y_partial)
 ls.transduction_, ls.overruled_
+
+from ss import active
+r = active.run(seed=0, strategy="entropy", picker="spreading", start=10, batch=5, budget=50)
+r["n_labels"], r["acc"], r["picked"]   # accuracy on the seed's 497-picture scoring set
 ```
 
 ## Design
@@ -334,14 +405,15 @@ ls.transduction_, ls.overruled_
 | Module | What it does |
 |---|---|
 | `ss/softmax.py` | Softmax, log loss, gradient, Hessian, and the `Softmax` classifier (Newton, or gradient descent for comparison) |
-| `ss/data.py` | Loads the digits and draws the 50 labelled pictures for a seed |
+| `ss/data.py` | Loads the digits, draws the 50 labelled pictures for a seed, and splits off the 497-picture scoring set |
 | `ss/selftrain.py` | `SelfTraining`: threshold or top-k pseudo-labelling around `Softmax`, with scikit-learn's rules |
 | `ss/graph.py` | RBF and nearest-neighbour graphs, the row-normalised transition matrix, the symmetrically normalised graph for spreading, and which pictures have no path to a label |
 | `ss/propagation.py` | `LabelPropagation` with hard clamping (scikit-learn's rules) and its closed form |
 | `ss/spreading.py` | `LabelSpreading` with soft clamping (scikit-learn's rules) and its closed form |
+| `ss/active.py` | Uncertainty scores (least confidence, margin, entropy), picking the least certain pictures, and one active-learning run against its random twin |
 | `ss/evaluate.py` | Floor, ceiling, stratified folds, choosing α by cross-validation on the labelled pictures only, and self-training, label propagation and label spreading scored against the floor on the same draw |
 | `ss/report.py`, `ss/cli.py` | `ss report <topic>`: charts and the numbers behind them in `docs/data/` |
-| `site/softmax.js`, `site/selftrain.js`, `site/propagation.js` | The same Newton fit, self-training, label propagation and label spreading in JavaScript for the live lab (the last three run in a Web Worker), tested against the Python models through Node |
+| `site/softmax.js`, `site/selftrain.js`, `site/propagation.js` | The same Newton fit, self-training, label propagation and label spreading in JavaScript for the live lab (the last three run in a Web Worker, as does "Suggest next", which picks by entropy like `ss.active`), tested against the Python models through Node |
 
 - **NumPy only in model code.** scikit-learn is installed only to load the digits, and is used
   otherwise in answer-key tests and comparison dots in charts.
