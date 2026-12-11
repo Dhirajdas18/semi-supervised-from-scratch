@@ -1,6 +1,6 @@
 import json
 
-from ss.report import topic1, topic2, topic3, topic4
+from ss.report import topic1, topic2, topic3, topic4, topic5
 
 
 def test_topic1_writes_outputs(tmp_path):
@@ -76,3 +76,22 @@ def test_topic4_writes_outputs(tmp_path):
     assert len(data["sweep"]["alpha"]["knn_zero_rows"]) == 2
     m = data["sklearn_match"]
     assert m["draws"] == 4 and m["exact"] + m["stop_ties"] == 4 and m["max_dist_diff"] < 1e-9
+
+
+def test_topic5_writes_outputs(tmp_path):
+    topic5(tmp_path, animate=False, seeds=range(2), starts=(10, 20), batches=(5,))
+    for name in ("t5_curve", "t5_gain", "t5_sweep"):
+        assert (tmp_path / "img" / f"{name}.png").exists()
+    data = json.loads((tmp_path / "data" / "t5.json").read_text())
+    assert {"spreading", "softmax", "digits_seen", "sweep", "sklearn_example"} <= data.keys()
+    for picker in ("spreading", "softmax"):
+        d = data[picker]
+        assert d["random"]["by_labels"]["n"] == list(range(10, 55, 5))
+        for s in ("least_confidence", "margin", "entropy"):
+            assert {"acc", "gain", "wins", "by_labels"} <= d[s].keys()
+            assert d[s]["acc"]["min"] <= d[s]["acc"]["mean"] <= d[s]["acc"]["max"]
+            assert 0 <= d[s]["wins"] <= 2 and len(d[s]["gain"]["per_seed"]) == 2
+    ds = data["digits_seen"]
+    assert 0 < ds["start"] <= 10 and 0 <= ds["missing_draws"]["entropy_50"] <= 2
+    assert data["sweep"]["starts"] == [10, 20] and len(data["sweep"]["gain"]["5"]) == 2
+    assert data["sklearn_example"] == {"rounds": 5, "equal": 5}

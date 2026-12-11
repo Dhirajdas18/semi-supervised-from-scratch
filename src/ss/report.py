@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ss import data, evaluate, plots
+from ss import active, data, evaluate, plots
 from ss.softmax import Softmax, loss
 
 
@@ -673,4 +673,170 @@ def topic4(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
     _spread_gain_chart(result, fig_dir, animate)
     _alpha_chart(result, fig_dir, animate)
     (data_dir / "t4.json").write_text(json.dumps(result, indent=1))
+    return result
+
+
+STARTS = (5, 10, 20, 30)  # shown only; start stays at 10
+BATCHES = (1, 5, 10)  # shown only; batch stays at 5
+ACTIVE = {"least_confidence": "least confidence", "margin": "margin", "entropy": "entropy"}
+PICKERS = {"spreading": "label spreading (RBF)", "softmax": "softmax"}
+
+
+def _sklearn_example() -> dict:
+    """Re-run scikit-learn's digits active-learning example and ours side by side."""
+    from scipy import stats
+    from sklearn import datasets
+    from sklearn.semi_supervised import LabelSpreading as SkLS  # answer key only
+
+    from ss.spreading import LabelSpreading
+
+    d = datasets.load_digits()
+    idx = np.arange(len(d.data))
+    np.random.RandomState(0).shuffle(idx)
+    Xe, ye = d.data[idx[:330]], d.target[idx[:330]]
+    unl, equal = np.arange(330)[40:], 0
+    for _ in range(5):
+        yt = ye.copy()
+        yt[unl] = -1
+        ent = stats.distributions.entropy(SkLS(gamma=0.25, max_iter=20).fit(Xe, yt)
+                                          .label_distributions_.T)
+        order = np.argsort(ent)[::-1]
+        theirs = order[np.isin(order, unl)][:5]
+        ours = active.query(LabelSpreading(gamma=0.25, max_iter=20).fit(Xe, yt)
+                            .label_distributions_, unl, "entropy", 5)
+        equal += sorted(theirs.tolist()) == sorted(ours.tolist())
+        unl = np.setdiff1d(unl, theirs)
+    return {"rounds": 5, "equal": equal}
+
+
+def _curve_chart(result, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4.2), sharey=True)
+    for ax, (picker, title) in zip(axes, PICKERS.items(), strict=True):
+        r = result[picker]
+        n = r["random"]["by_labels"]["n"]
+        # a legend, not line-end labels: the asked-for lines end within a point of each other
+        for i, (s, label) in enumerate(ACTIVE.items()):
+            ax.plot(n, r[s]["by_labels"]["acc"], color=plots.SERIES[i], lw=2, label=label)
+        ax.plot(n, r["random"]["by_labels"]["acc"], color=plots.MUTED, ls="--", lw=1.5,
+                label="random")
+        ax.legend(loc="lower right", frameon=False, fontsize=9)
+        ax.set_xticks(n)
+        ax.set_xlabel("labels used (10 random, then 5 asked for at a time)")
+        ax.set_title(title, fontsize=11)
+    axes[0].yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    axes[0].set_ylabel("mean accuracy on the 497 (20 draws)")
+    fig.suptitle("Asking for the least certain pictures vs random labels", x=0.06, ha="left",
+                 fontsize=13, fontweight="semibold", color=plots.TEXT)
+    fig.tight_layout()
+    plots.save(fig, fig_dir, "t5_curve", animate)
+
+
+def _active_gain_chart(result, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(10, 4.2))
+    ax.axhline(0, color=plots.MUTED, lw=1)
+    groups = [(p, s) for p in PICKERS for s in ACTIVE]
+    for x, (p, s) in enumerate(groups):
+        g = np.array(result[p][s]["gain"]["per_seed"])
+        ax.scatter(x + np.linspace(-0.15, 0.15, len(g)), g, s=20, color=plots.SERIES[6],
+                   zorder=3)
+        m = result[p][s]["gain"]["mean"]
+        ax.plot([x - 0.25, x + 0.25], [m, m], color=plots.TEXT, lw=2)
+        ax.text(x + 0.27, m, f"{m:+.1%}\n{result[p][s]['wins']} of {len(g)}", va="center",
+                fontsize=8.5, color=plots.TEXT)
+    ax.set_xticks(range(len(groups)),
+                  [f"{ACTIVE[s]}\n{'spreading' if p == 'spreading' else 'softmax'}"
+                   for p, s in groups], fontsize=9)
+    ax.set_xlim(-0.5, len(groups) - 0.2)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+    ax.set_ylabel("accuracy at 50 labels:\nasked for minus random (same draw)")
+    ax.set_title("Asked-for labels vs random labels, draw by draw")
+    plots.save(fig, fig_dir, "t5_gain", animate)
+
+
+def _active_sweep_chart(sweep, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(7.5, 4))
+    ax.axhline(0, color=plots.MUTED, lw=1)
+    starts = sweep["starts"]
+    for i, b in enumerate(sweep["batches"]):
+        g = sweep["gain"][str(b)]
+        ax.plot(starts, g, color=plots.MUTED, marker="o", ms=5, lw=1.5, alpha=0.5 + 0.25 * i)
+        plots.label_line_end(ax, starts[-1], g[-1], f"{b} at a time", plots.MUTED)
+    if 10 in starts and "5" in sweep["gain"]:
+        v = sweep["gain"]["5"][starts.index(10)]
+        ax.plot(10, v, marker="o", ms=8, color=plots.TEXT, zorder=3)
+        ax.annotate("start 10, 5 at a time\n(fixed in advance)", (10, v), xytext=(8, -95),
+                    textcoords="offset points", va="top", fontsize=9, color=plots.TEXT_2,
+                    arrowprops={"arrowstyle": "-", "color": plots.TEXT_2, "lw": 0.8})
+    ax.set_xticks(starts)
+    ax.set_xlim(starts[0] - 2, starts[-1] + 12)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.1%}")
+    ax.set_xlabel("random labels before asking starts")
+    ax.set_ylabel("entropy minus random at 50 labels\n(mean of 20 draws)")
+    ax.set_title("Start size and batch size (shown only; not used to pick)")
+    plots.save(fig, fig_dir, "t5_sweep", animate)
+
+
+def topic5(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS, starts=STARTS,
+           batches=BATCHES) -> dict:
+    from ss import graph
+
+    plots.style()
+    fig_dir, data_dir = out / "img", out / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    X, y = data.load()
+    S = graph.normalised(graph.rbf(X, 20.0))  # same graph for every draw: labels don't change it
+    splits = {s: data.split(s, y) for s in seeds}
+
+    def go(s, strategy, picker="spreading", **kw):
+        return active.run(s, strategy, picker, X=X, y=y, S=S, split=splits[s], **kw)
+
+    result, runs = {}, {}
+    for picker in PICKERS:
+        runs[picker] = {st: [go(s, st, picker) for s in seeds] for st in ("random", *ACTIVE)}
+        rand = [r["acc"][-1] for r in runs[picker]["random"]]
+        res = {}
+        for st, rs in runs[picker].items():
+            acc = [r["acc"][-1] for r in rs]
+            res[st] = {"acc": {"mean": float(np.mean(acc)), "min": min(acc), "max": max(acc),
+                               "per_seed": acc},
+                       "by_labels": {"n": rs[0]["n_labels"],
+                                     "acc": [float(v) for v in np.mean([r["acc"] for r in rs],
+                                                                       axis=0)]}}
+            if st != "random":
+                g = [a - b for a, b in zip(acc, rand, strict=True)]
+                res[st]["gain"] = {"mean": float(np.mean(g)), "min": min(g), "max": max(g),
+                                   "per_seed": g}
+                res[st]["wins"] = int(sum(v > 0 for v in g))
+        result[picker] = res
+    sp = runs["spreading"]
+    result["digits_seen"] = {
+        "start": float(np.mean([r["digits_seen"][0] for r in sp["random"]])),
+        "random_50": float(np.mean([r["digits_seen"][-1] for r in sp["random"]])),
+        "entropy_50": float(np.mean([r["digits_seen"][-1] for r in sp["entropy"]])),
+        "missing_draws": {  # draws whose labels still miss at least one digit
+            "start": int(sum(r["digits_seen"][0] < 10 for r in sp["random"])),
+            "random_50": int(sum(r["digits_seen"][-1] < 10 for r in sp["random"])),
+            "entropy_50": int(sum(r["digits_seen"][-1] < 10 for r in sp["entropy"])),
+        },
+    }
+    gain = {}
+    for b in batches:
+        gain[str(b)] = []
+        for st in starts:
+            e = [go(s, "entropy", start=st, batch=b)["acc"][-1] for s in seeds]
+            r = [go(s, "random", start=st, batch=b)["acc"][-1] for s in seeds]
+            gain[str(b)].append(float(np.mean(e) - np.mean(r)))
+    result["sweep"] = {"starts": list(starts), "batches": list(batches), "gain": gain,
+                       "note": "shown only; start 10 and batch 5 are fixed in advance"}
+    result["sklearn_example"] = _sklearn_example()
+    _curve_chart(result, fig_dir, animate)
+    _active_gain_chart(result, fig_dir, animate)
+    _active_sweep_chart(result["sweep"], fig_dir, animate)
+    (data_dir / "t5.json").write_text(json.dumps(result, indent=1))
     return result
