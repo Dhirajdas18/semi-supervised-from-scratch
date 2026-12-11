@@ -1,6 +1,6 @@
 import json
 
-from ss.report import topic1, topic2, topic3
+from ss.report import topic1, topic2, topic3, topic4
 
 
 def test_topic1_writes_outputs(tmp_path):
@@ -51,3 +51,26 @@ def test_topic3_writes_outputs(tmp_path):
     m = data["sklearn_match"]
     assert m["draws"] == 4 and m["exact"] + m["stop_ties"] == 4 and m["knn_tie_rows"] == 46
     assert m["max_dist_diff"] < 1e-9 and 0 <= m["sklearn_knn_acc_diff"] < 0.05
+
+
+def test_topic4_writes_outputs(tmp_path):
+    topic4(tmp_path, animate=False, seeds=range(2), alphas=(0.2, 0.9))
+    for name in ("t4_rounds", "t4_gain", "t4_alpha"):
+        assert (tmp_path / "img" / f"{name}.png").exists()
+    data = json.loads((tmp_path / "data" / "t4.json").read_text())
+    assert {"knn", "rbf", "sweep", "sklearn_match"} <= data.keys()
+    for kernel in ("knn", "rbf"):
+        d = data[kernel]
+        keys = {"acc", "gain", "wins", "vs_prop", "n_iter", "converged", "overruled",
+                "unreachable", "closed_acc", "acc_by_round", "prop_acc_by_round"}
+        assert keys <= d.keys()
+        assert d["acc"]["min"] <= d["acc"]["mean"] <= d["acc"]["max"]
+        assert 0 <= d["wins"] <= 2 and 0 <= d["vs_prop"]["wins"] <= 2
+        assert d["vs_prop"]["min"] <= d["vs_prop"]["mean"] <= d["vs_prop"]["max"]
+        assert len(d["acc_by_round"]) == 30 and len(d["prop_acc_by_round"]) == 1000
+        assert 0 <= d["converged"] <= 2 and d["overruled"] >= 0
+    assert data["knn"]["closed_acc"] is not None
+    assert data["sweep"]["alpha"]["values"] == [0.2, 0.9]
+    assert len(data["sweep"]["alpha"]["knn"]) == 2 and len(data["sweep"]["alpha"]["rbf"]) == 2
+    m = data["sklearn_match"]
+    assert m["draws"] == 4 and m["exact"] + m["stop_ties"] == 4 and m["max_dist_diff"] < 1e-9

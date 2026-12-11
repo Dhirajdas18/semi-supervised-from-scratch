@@ -512,3 +512,163 @@ def topic3(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS, gam
     _prop_sweep_chart(result["sweep"], floor_mean, fig_dir, animate)
     (data_dir / "t3.json").write_text(json.dumps(result, indent=1))
     return result
+
+
+ALPHAS_SPREAD = (0.01, 0.1, 0.2, 0.5, 0.8, 0.9, 0.99)  # shown only; alpha stays at 0.2
+
+
+def _sk_spreading(X, partial, kernel):
+    from sklearn.exceptions import ConvergenceWarning
+    from sklearn.semi_supervised import LabelSpreading  # answer key only
+
+    from ss import graph
+
+    k = {"rbf": "rbf", "knn": lambda A, B: graph.knn(A, 7)}[kernel]  # our graph: tie rows
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ConvergenceWarning)
+        return LabelSpreading(kernel=k).fit(X, partial)
+
+
+def _spreading_match(runs, X) -> dict:
+    exact = ties = 0
+    dist = 0.0
+    for kernel, rs in runs.items():
+        for r in rs:
+            ls = r["model"]
+            if ls.stop_margin_ <= 1e-9:  # stop rule within float noise of tol
+                ties += 1
+                continue
+            sk = _sk_spreading(X, r["partial"], kernel)
+            exact += bool(ls.n_iter_ == sk.n_iter_ and (ls.transduction_ == sk.transduction_).all())
+            dist = max(dist, float(np.abs(ls.label_distributions_
+                                          - sk.label_distributions_).max()))
+    return {"draws": sum(len(rs) for rs in runs.values()), "exact": exact, "stop_ties": ties,
+            "max_dist_diff": dist}
+
+
+def _rounds_chart_t4(result, floor_mean, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(8.5, 4.2))
+    ax.axhline(floor_mean, color=plots.MUTED, ls="--", lw=1.2)
+    ax.text(1.2, floor_mean - 0.01, f"50 labels alone: {floor_mean:.1%}", va="top", fontsize=9,
+            color=plots.TEXT_2)
+    for i, (kernel, label) in enumerate(KERNELS.items()):
+        s, p = result[kernel]["acc_by_round"], result[kernel]["prop_acc_by_round"]
+        ax.plot(np.arange(1, len(p) + 1), p, color=plots.SERIES[i], lw=1, ls=":")
+        ax.plot(np.arange(1, len(s) + 1), s, color=plots.SERIES[i], lw=2)
+        # spreading ends inside propagation's curve: label it in the empty space below, arrowed
+        ax.annotate(f"spreading, {label}", (len(s), s[-1]), xytext=(60, 0.69 + 0.05 * i),
+                    fontsize=9, color=plots.SERIES[i], va="center",
+                    arrowprops={"arrowstyle": "-", "color": plots.SERIES[i], "lw": 0.8,
+                                "relpos": (0, 0.5)})
+        plots.label_line_end(ax, len(p), p[-1], f"propagation, {label}", plots.SERIES[i])
+    ax.set_xscale("log")
+    ax.set_xlim(1, 1000 * 8)  # room for the line-end labels
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    ax.set_xlabel("round (spreading stops by 30, propagation runs up to 1,000)")
+    ax.set_ylabel("mean accuracy on the 1,747 (20 draws)")
+    ax.set_title("Label spreading (solid) vs propagation (dotted), round by round")
+    plots.save(fig, fig_dir, "t4_rounds", animate)
+
+
+def _spread_gain_chart(result, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(9, 4.2))
+    ax.axhline(0, color=plots.MUTED, lw=1)
+    groups = [(k, "gain", "vs floor") for k in KERNELS] + [(k, "vs_prop", "vs propagation")
+                                                          for k in KERNELS]
+    for x, (kernel, key, _) in enumerate(groups):
+        g = np.array(result[kernel][key]["per_seed"])
+        ax.scatter(x + np.linspace(-0.15, 0.15, len(g)), g, s=24, color=plots.SERIES[6],
+                   zorder=3)
+        m = result[kernel][key]["mean"]
+        ax.plot([x - 0.25, x + 0.25], [m, m], color=plots.TEXT, lw=2)
+        wins = result[kernel]["wins"] if key == "gain" else result[kernel][key]["wins"]
+        ax.text(x + 0.27, m, f"{m:+.1%}\n{wins} of {len(g)}", va="center", fontsize=9,
+                color=plots.TEXT)
+    ax.set_xticks(range(4), [f"{KERNELS[k]}\n{w}" for k, _, w in groups], fontsize=9)
+    ax.set_xlim(-0.5, 3.8)
+    ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+    ax.set_ylabel("accuracy difference, same draw")
+    ax.set_title("Label spreading vs the floor and vs propagation, draw by draw")
+    plots.save(fig, fig_dir, "t4_gain", animate)
+
+
+def _alpha_chart(result, fig_dir, animate) -> None:
+    import matplotlib.pyplot as plt
+
+    sweep = result["sweep"]["alpha"]
+    v = sweep["values"]
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), sharey=True)
+    for ax, (i, (kernel, label)) in zip(axes, enumerate(KERNELS.items()), strict=True):
+        prop = result[kernel]["prop_acc"]
+        ax.axhline(prop, color=plots.SERIES[i], ls=":", lw=1.2)
+        ax.text(0.02, prop + 0.004, f"propagation: {prop:.1%}", fontsize=9, color=plots.TEXT_2,
+                transform=ax.get_yaxis_transform())
+        ax.plot(v, sweep[kernel], color=plots.MUTED, marker="o", ms=5)
+        if 0.2 in v:
+            j = v.index(0.2)
+            ax.plot(0.2, sweep[kernel][j], marker="o", ms=8, color=plots.TEXT, zorder=3)
+            ax.annotate("default 0.2\n(fixed in advance)", (0.2, sweep[kernel][j]),
+                        xytext=(6, -10), textcoords="offset points", va="top", fontsize=9,
+                        color=plots.TEXT_2)
+        ax.set_xlabel("alpha (share kept from the neighbours each round)")
+        ax.set_title(label, fontsize=11)
+    axes[0].yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+    axes[0].set_ylabel("mean accuracy on the 1,747 (20 draws)")
+    fig.suptitle("Accuracy by alpha (shown only; not used to pick)", x=0.06, ha="left",
+                 fontsize=13, fontweight="semibold", color=plots.TEXT)
+    fig.tight_layout()
+    plots.save(fig, fig_dir, "t4_alpha", animate)
+
+
+def topic4(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
+           alphas=ALPHAS_SPREAD) -> dict:
+    plots.style()
+    fig_dir, data_dir = out / "img", out / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    X, y = data.load()
+    runs, result = {}, {}
+
+    def by_round(history, hidden, n):
+        a = [float((h[hidden] == y[hidden]).mean()) for h in history]
+        return a + [a[-1]] * (n - len(a))  # settled: the answer stays put
+
+    for kernel in KERNELS:
+        runs[kernel], curve, prop_curve, vs_prop, prop_accs = [], [], [], [], []
+        for s in seeds:
+            hidden = np.ones(len(y), bool)
+            hidden[data.draw(s)] = False
+            r = evaluate.spreading(s, kernel, X=X, y=y, keep_history=True)
+            r["partial"] = np.where(hidden, -1, y)
+            curve.append(by_round(r["model"].history_, hidden, 30))
+            p = evaluate.propagation(s, kernel, X=X, y=y, keep_history=True)
+            prop_curve.append(by_round(p["model"].history_, hidden, 1000))
+            prop_accs.append(p["acc"])
+            vs_prop.append(r["acc"] - p["acc"])
+            r["model"].history_ = None
+            runs[kernel].append(r)
+        summ = _prop_summary(runs[kernel])
+        summ["overruled"] = float(np.mean([r["overruled"] for r in runs[kernel]]))
+        summ["vs_prop"] = {"mean": float(np.mean(vs_prop)), "min": min(vs_prop),
+                           "max": max(vs_prop), "wins": int(sum(d > 0 for d in vs_prop)),
+                           "per_seed": vs_prop}
+        summ["prop_acc"] = float(np.mean(prop_accs))
+        summ["acc_by_round"] = [float(v) for v in np.mean(curve, axis=0)]
+        summ["prop_acc_by_round"] = [float(v) for v in np.mean(prop_curve, axis=0)]
+        result[kernel] = summ
+
+    result["sweep"] = {
+        "alpha": {"values": list(alphas),
+                  **{k: [float(np.mean([evaluate.spreading(s, k, X=X, y=y, alpha=a)["acc"]
+                                        for s in seeds])) for a in alphas] for k in KERNELS}},
+        "note": "shown only; alpha stays at scikit-learn's default 0.2",
+    }
+    result["sklearn_match"] = _spreading_match(runs, X)
+    _rounds_chart_t4(result, result["knn"]["floor"]["mean"], fig_dir, animate)
+    _spread_gain_chart(result, fig_dir, animate)
+    _alpha_chart(result, fig_dir, animate)
+    (data_dir / "t4.json").write_text(json.dumps(result, indent=1))
+    return result
