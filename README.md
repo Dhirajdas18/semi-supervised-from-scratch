@@ -18,7 +18,7 @@ least sure about.
 - [x] Label propagation: an affinity graph (RBF or nearest neighbours) with labels clamped; same answers as scikit-learn's `LabelPropagation` on 40 of 40 runs
 - [x] Label spreading: a normalised graph with soft clamping; same answers as scikit-learn's `LabelSpreading` on 40 of 40 runs
 - [x] Active learning: ask for the label the model is least sure about (least confidence, margin, entropy); same picks as scikit-learn's digits active-learning example
-- [ ] Putting it together: accuracy against number of labels for every method
+- [x] Putting it together: accuracy against number of labels (10 to 200) for every method, and how many random labels 50 asked-for labels are worth
 
 **Rules for every number here.** The 1,747 hidden labels are used only to score, never to choose a
 setting. Each result is the mean and range over 20 random draws of the 50, never one lucky draw.
@@ -358,6 +358,51 @@ scikit-learn's digits active-learning example (330 pictures, 40 labelled, label 
 γ = 0.25 on the raw 0–16 pixels, the 5 highest-entropy pictures per round, 5 rounds) re-run with
 scikit-learn picks the same pictures as our code in 5 of 5 rounds.
 
+### Putting it together: every method from 10 to 200 labels
+
+Every method runs at its scikit-learn default, none picked from the scores above: softmax alone
+(α = 1), self-training (threshold 0.75), label propagation and label spreading (RBF graph,
+γ = 20; spreading α = 0.2), and active learning (entropy, label spreading, 10 random then 5 at
+a time). Each draw uses the 497-picture scoring set of the active-learning section. The random
+labels at 20 are the random labels at 10 plus 10 more, and so on up to 200, so each curve shows
+one set of labels growing. The 50-label point equals the random baseline of the section above.
+
+<a href="docs/img/t6_curve.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t6_curve.png"><img src="docs/img/t6_curve.gif" alt="Mean accuracy on the 497 against labels used, 10 to 200, log scale. At 50 labels: asked for plus spreading 95.5%, label spreading 91.4%, label propagation 81.9%, softmax only 77.0%, self-training 64.2%. At 200: 98.4%, 97.6%, 94.9%, 92.3%, 93.5%. Dotted line: all 1,797 labels, 96.8% by 5-fold cross-validation"></picture></a>
+
+| Method | 10 labels | 50 labels | 200 labels | Minus softmax at 50 (same draw) | Draws better at 50 |
+|---|---|---|---|---|---|
+| softmax only | 41.9% | 77.0% (65.6–86.1%) | 92.3% (88.7–94.0%) | | |
+| self-training | 21.9% | 64.2% (49.7–78.3%) | 93.5% (91.5–96.0%) | −12.8 points (−28.6 to +1.8) | 1 of 20 |
+| label propagation | 47.5% | 81.9% (73.2–87.7%) | 94.9% (92.8–97.0%) | +4.9 points (−0.2 to +11.5) | 19 of 20 |
+| label spreading | 56.9% | 91.4% (84.1–95.0%) | 97.6% (96.0–98.6%) | +14.4 points (+7.6 to +25.6) | 20 of 20 |
+| asked for + spreading | 56.9% | 95.5% (93.0–98.4%) | 98.4% (97.2–99.4%) | +18.5 points (+12.3 to +32.4) | 20 of 20 |
+
+<a href="docs/img/t6_gain.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t6_gain.png"><img src="docs/img/t6_gain.gif" alt="Accuracy at 50 labels minus softmax only on the same draw, 20 dots per method: self-training minus 12.8 points (1 of 20 better), label propagation plus 4.9 (19 of 20), label spreading plus 14.4 (20 of 20), asked for plus spreading plus 18.5 (20 of 20)"></picture></a>
+
+- **The order holds at every label count from 10 to 200:** label spreading beats softmax alone
+  on all 20 draws at every count, and so does asked for + spreading.
+- **Self-training hurts until about 100 labels.** It is ahead of softmax alone on no draw up to
+  30 labels and on 1 of 20 at 50; from 100 labels it is ahead on 17–20 of 20 draws, by 1.2 to
+  1.9 points on average. With few labels its early wrong guesses become training labels; with
+  more labels its guesses are right often enough to help.
+- **The gains shrink after 20 labels.** Spreading is 20.2 points above softmax at 20 labels and
+  5.3 at 200; asking adds 7.9 points over random labels at 20 and 0.8 at 200.
+- **The ceiling line is softmax's.** Softmax with all 1,797 labels scores 96.8% by 5-fold
+  cross-validation on a different scoring set; label spreading passes it at 150 labels (96.9%)
+  because it also uses the unlabelled pictures.
+
+### 50 asked-for labels are worth about 100 random ones
+
+<a href="docs/img/t6_equal.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t6_equal.png"><img src="docs/img/t6_equal.gif" alt="Left: label spreading accuracy against labels for asked-for and random labels; asked for reaches 95.5% at 50, random labels reach it at about 108 on the mean curves. Right: random labels needed to match 50 asked-for labels on each of the 20 draws, from 50 to 200, median 103, one draw not matched by 200"></picture></a>
+
+For each draw: the accuracy that 50 asked-for labels reach with label spreading, and the number
+of random labels (same draw, same scoring set) at which label spreading first reaches it,
+read off the curve with a straight line between the label counts measured.
+
+- **Median 103 random labels** (from 50 to 200 over the draws; on one draw 200 random labels
+  were not enough). On the average curves: about 108.
+- So asking roughly halves the labelling needed for the same accuracy here.
+
 ## Quick start
 
 ```bash
@@ -368,6 +413,7 @@ uv run ss report 2   # topic 2: self-training (about a minute)
 uv run ss report 3   # topic 3: label propagation (about 3 minutes)
 uv run ss report 4   # topic 4: label spreading (about a minute)
 uv run ss report 5   # topic 5: active learning (about a minute)
+uv run ss report 6   # topic 6: every method from 10 to 200 labels (about 2 minutes)
 ```
 
 ```python
@@ -410,8 +456,8 @@ r["n_labels"], r["acc"], r["picked"]   # accuracy on the seed's 497-picture scor
 | `ss/graph.py` | RBF and nearest-neighbour graphs, the row-normalised transition matrix, the symmetrically normalised graph for spreading, and which pictures have no path to a label |
 | `ss/propagation.py` | `LabelPropagation` with hard clamping (scikit-learn's rules) and its closed form |
 | `ss/spreading.py` | `LabelSpreading` with soft clamping (scikit-learn's rules) and its closed form |
-| `ss/active.py` | Uncertainty scores (least confidence, margin, entropy), picking the least certain pictures, and one active-learning run against its random twin |
-| `ss/evaluate.py` | Floor, ceiling, stratified folds, choosing α by cross-validation on the labelled pictures only, and self-training, label propagation and label spreading scored against the floor on the same draw |
+| `ss/active.py` | Uncertainty scores (least confidence, margin, entropy), picking the least certain pictures, and one active-learning run against its random twin, which shares the seeded random label order |
+| `ss/evaluate.py` | Floor, ceiling, stratified folds, choosing α by cross-validation on the labelled pictures only, self-training, label propagation and label spreading scored against the floor on the same draw, every method's guesses from one label set, and where a learning curve reaches a target |
 | `ss/report.py`, `ss/cli.py` | `ss report <topic>`: charts and the numbers behind them in `docs/data/` |
 | `site/softmax.js`, `site/selftrain.js`, `site/propagation.js` | The same Newton fit, self-training, label propagation and label spreading in JavaScript for the live lab (the last three run in a Web Worker, as does "Suggest next", which picks by entropy like `ss.active`), tested against the Python models through Node |
 
