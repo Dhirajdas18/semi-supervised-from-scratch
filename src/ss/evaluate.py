@@ -9,6 +9,8 @@ from ss import data, graph
 from ss.propagation import LabelPropagation, closed_form
 from ss.selftrain import SelfTraining
 from ss.softmax import Softmax
+from ss.spreading import LabelSpreading
+from ss.spreading import closed_form as spread_closed_form
 
 ALPHAS = [0.01, 0.1, 1.0, 10.0, 100.0]  # fixed in advance; never widened after seeing results
 
@@ -82,6 +84,39 @@ def propagation(seed: int, kernel: str = "knn", X=None, y=None, **kw) -> dict:
         "unreachable": int(lp.unreachable_.sum()),
         "floor_acc": floor(seed, X=X, y=y)["acc"],
         "model": lp,
+    }
+
+
+def spreading(seed: int, kernel: str = "knn", X=None, y=None, **kw) -> dict:
+    """Label spreading from the seed's 50 labels; score the iteration and the closed form.
+
+    The fit sees -1 for every hidden label; the hidden labels are read only after it, to score
+    the 1,747 (given labels it overruled are counted, never scored).
+    """
+    if X is None:
+        X, y = data.load()
+    idx = data.draw(seed, n_total=len(y))
+    rest = np.setdiff1d(np.arange(len(y)), idx)
+    partial = np.full(len(y), -1)
+    partial[idx] = y[idx]
+    ls = LabelSpreading(kernel=kernel, **kw)
+    W = graph.rbf(X, ls.gamma) if kernel == "rbf" else graph.knn(X, ls.n_neighbors)
+    S = graph.normalised(W)
+    ls.fit_graph(S, partial)
+    try:
+        closed = ls.classes_[spread_closed_form(S, partial, ls.alpha).argmax(axis=1)]
+        closed_acc = float((closed[rest] == y[rest]).mean())
+    except ValueError:  # ill-conditioned: no trustworthy closed-form answer
+        closed_acc = None
+    return {
+        "acc": float((ls.transduction_[rest] == y[rest]).mean()),
+        "closed_acc": closed_acc,
+        "n_iter": ls.n_iter_,
+        "converged": ls.converged_,
+        "overruled": ls.overruled_,
+        "unreachable": int(ls.unreachable_.sum()),
+        "floor_acc": floor(seed, X=X, y=y)["acc"],
+        "model": ls,
     }
 
 

@@ -82,3 +82,20 @@ def test_propagation_scores_only():
 def test_propagation_closed_acc_none_when_unsolvable():
     r = evaluate.propagation(4, "rbf", X=X, y=Y)
     assert r["closed_acc"] is None and 0.5 < r["acc"] <= 1
+
+
+def test_spreading_scores_only():
+    idx = data.draw(4)
+    rest = np.setdiff1d(np.arange(len(Y)), idx)
+    y2 = Y.copy()
+    y2[rest] = np.random.default_rng(0).permutation(y2[rest])
+    a = evaluate.spreading(4, X=X, y=Y)
+    b = evaluate.spreading(4, X=X, y=y2)
+    assert (a["model"].transduction_ == b["model"].transduction_).all()
+    assert a["acc"] != b["acc"] and a["closed_acc"] != b["closed_acc"]
+    assert a["floor_acc"] == evaluate.floor(4, X=X, y=Y)["acc"]
+    ls = a["model"]
+    assert a["acc"] == (ls.transduction_[rest] == Y[rest]).mean()  # the 1,747 only
+    assert a["n_iter"] == ls.n_iter_ and a["converged"] == ls.converged_
+    assert a["overruled"] == ls.overruled_ and a["unreachable"] == ls.unreachable_.sum()
+    assert 0.5 < a["closed_acc"] <= 1
