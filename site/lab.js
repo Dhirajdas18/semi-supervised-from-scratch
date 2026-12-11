@@ -20,7 +20,7 @@ let size = { w: 0, h: 0 };
 const models = document.getElementById("models");
 const chosen = () => models.querySelector("input:checked").value; // softmax, selftrain, propagation or spreading
 let worker = null;
-let busy = false; // a self-training or propagation job is running
+let busy = false; // a worker job (self-training, propagation, spreading, suggestion) is running
 function startWorker() {
   worker = new Worker("lab-worker.js", { type: "module" });
   worker.postMessage({ X });
@@ -123,6 +123,7 @@ function refit() {
   pseudo = null;
   seq++;
   random1.disabled = idx.length === n;
+  suggestBtn.disabled = idx.length === 0 || idx.length === n;
   if (idx.length === 0) {
     guess = null;
   } else {
@@ -246,6 +247,28 @@ random1.addEventListener("click", () => {
   if (i !== null) change(() => labelled.add(i));
 });
 document.getElementById("clear").addEventListener("click", () => change(() => labelled.clear()));
+const suggestBtn = document.getElementById("suggest");
+suggestBtn.addEventListener("click", () => {
+  if (busy) {
+    worker.terminate(); // a job for the same labels would only delay the suggestion
+    startWorker();
+  }
+  const mine = ++seq;
+  busy = true;
+  readout.textContent = "Finding the picture the model is least sure about…";
+  worker.postMessage({ seq: mine, model: "suggest", y: data.y.map((v, i) => (labelled.has(i) ? v : -1)) });
+  worker.onmessage = ({ data: r }) => {
+    if (r.seq !== mine) return;
+    busy = false;
+    if (r.index < 0) return;
+    show(r.index);
+    const pct = (p) => `${Math.round(100 * p)}%`;
+    const why = r.blank
+      ? `none of your ${labelled.size} labels has reached it yet through the 7-neighbour links`
+      : `label spreading is torn between ${r.top[0][0]} (${pct(r.top[0][1])}) and ${r.top[1]?.[0] ?? "–"} (${pct(r.top[1]?.[1] ?? 0)})`;
+    readout.textContent = `Least sure: picture #${r.index}, shown on the right and marked on the map; ${why}. Click it to label it.`;
+  };
+});
 models.addEventListener("change", () => {
   for (const li of document.querySelectorAll(".key .ring")) li.hidden = chosen() !== "selftrain";
   change(() => {});
@@ -254,4 +277,5 @@ models.addEventListener("change", () => {
 new ResizeObserver(resize).observe(map);
 refit();
 for (const b of document.querySelectorAll(".buttons button")) b.disabled = false; // data loaded
+suggestBtn.disabled = labelled.size === 0;
 models.disabled = false;

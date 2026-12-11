@@ -81,3 +81,35 @@ console.log(JSON.stringify(d.ys.map((y) => {{
         assert r["nIter"] == ls.n_iter_ and r["converged"] == ls.converged_
         assert r["transduction"] == ls.transduction_.tolist()
         assert r["overruled"] == ls.overruled_
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_suggestjs_matches_python(tmp_path):
+    from ss import active
+    from ss.spreading import LabelSpreading
+
+    X, y = data.load()
+    cases = []
+    for s, n in ((0, 50), (1, 50), (2, 3)):  # 3 labels: many rows nothing has reached yet
+        p = np.full(len(y), -1)
+        idx = data.draw(s)[:n]
+        p[idx] = y[idx]
+        cases.append(p)
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps({"X": X.tolist(), "ys": [p.tolist() for p in cases]}))
+    script = f"""
+import {{ readFileSync }} from "node:fs";
+import {{ knnGraph, spread, suggest }} from {json.dumps(PROPAGATION_JS.as_uri())};
+const d = JSON.parse(readFileSync({json.dumps(str(path))}, "utf8"));
+const nb = knnGraph(d.X, 7);
+console.log(JSON.stringify(d.ys.map((y) => {{
+  const r = spread(nb, 7, y);
+  return suggest(r.beliefs, r.classes.length, y);
+}})));
+"""
+    res = subprocess.run(["node", "--input-type=module", "-"], input=script,
+                         capture_output=True, text=True, check=True)
+    for p, got in zip(cases, json.loads(res.stdout), strict=True):
+        P = LabelSpreading(kernel="knn").fit(X, p).label_distributions_
+        want = active.query(P, np.flatnonzero(p == -1), "entropy", 1)[0]
+        assert got == want

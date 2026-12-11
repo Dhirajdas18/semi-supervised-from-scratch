@@ -113,9 +113,38 @@ export function spread(neighbours, k, y, { alpha = 0.2, maxIter = 30, tol = 1e-3
   let overruled = 0;
   for (let i = 0; i < n; i++) {
     let best = 0;
-    for (let c = 1; c < C; c++) if (F[i * C + c] > F[i * C + best]) best = c;
+    let sum = 0;
+    for (let c = 0; c < C; c++) {
+      if (F[i * C + c] > F[i * C + best]) best = c;
+      sum += F[i * C + c];
+    }
+    if (sum !== 0) for (let c = 0; c < C; c++) F[i * C + c] /= sum; // beliefs: rows sum to 1
     transduction[i] = classes[best];
     if (y[i] !== -1 && transduction[i] !== y[i]) overruled++;
   }
-  return { transduction, nIter, converged, overruled };
+  return { transduction, nIter, converged, overruled, beliefs: F, classes };
+}
+
+// The unlabelled picture (y = -1) the model is least sure about, as ss.active.query with
+// entropy: highest -sum p log p; a row nothing has reached (all zeros) comes first; ties go to
+// the lower index. Returns -1 when every picture is labelled.
+export function suggest(beliefs, C, y) {
+  let best = -1;
+  let bestU = -Infinity;
+  for (let i = 0; i < y.length; i++) {
+    if (y[i] !== -1) continue;
+    let u = 0;
+    let sum = 0;
+    for (let c = 0; c < C; c++) {
+      const p = beliefs[i * C + c];
+      sum += p;
+      if (p > 0) u -= p * Math.log(p);
+    }
+    if (sum === 0) u = Infinity;
+    if (u > bestU) {
+      best = i;
+      bestU = u;
+    }
+  }
+  return best;
 }
