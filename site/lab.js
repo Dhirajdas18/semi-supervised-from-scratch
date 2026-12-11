@@ -186,6 +186,7 @@ function change(fn) {
     busy = false;
   }
   fn();
+  suggestBtn.disabled = labelled.size === 0 || labelled.size === n; // before the deferred refit
   draw();
   if (pending) return;
   pending = true;
@@ -260,7 +261,10 @@ suggestBtn.addEventListener("click", () => {
   worker.onmessage = ({ data: r }) => {
     if (r.seq !== mine) return;
     busy = false;
-    if (r.index < 0) return;
+    if (r.index < 0) {
+      readout.textContent = "Nothing left to suggest: every picture is labelled.";
+      return;
+    }
     show(r.index);
     const pct = (p) => `${Math.round(100 * p)}%`;
     const why = r.blank

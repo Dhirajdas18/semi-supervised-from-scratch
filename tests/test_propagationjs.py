@@ -90,9 +90,10 @@ def test_suggestjs_matches_python(tmp_path):
 
     X, y = data.load()
     cases = []
-    for s, n in ((0, 50), (1, 50), (2, 3)):  # 3 labels: many rows nothing has reached yet
+    # 3 labels: many blank rows (ties by index); 400 labels: no blank rows, so entropy decides
+    for s, n in ((0, 50), (1, 50), (2, 3), (3, 400), (4, 400)):
         p = np.full(len(y), -1)
-        idx = data.draw(s)[:n]
+        idx = data.draw(s, n=max(n, 50))[:n]
         p[idx] = y[idx]
         cases.append(p)
     path = tmp_path / "cases.json"
@@ -113,3 +114,5 @@ console.log(JSON.stringify(d.ys.map((y) => {{
         P = LabelSpreading(kernel="knn").fit(X, p).label_distributions_
         want = active.query(P, np.flatnonzero(p == -1), "entropy", 1)[0]
         assert got == want
+        if (p != -1).sum() == 400:
+            assert P[p == -1].sum(axis=1).min() > 0  # the case really exercises entropy

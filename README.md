@@ -307,8 +307,8 @@ picture no label has reached yet (all beliefs zero) is asked about first.
 
 The model that chooses and is scored is label spreading with scikit-learn's default settings
 (RBF graph, γ = 20, α = 0.2); softmax on the labelled pictures alone is shown as a second
-chooser. Start size 10 and batch size 5 are fixed in advance, following scikit-learn's digits
-active-learning example.
+chooser. Start size 10 and batch size 5 are fixed in advance, following the description of
+scikit-learn's digits active-learning example (its code starts from 40 of 330 pictures).
 
 **A fixed scoring set.** Active learning picks the hardest pictures, so scoring on "whatever is
 still unlabelled" would score each method on a different, easier or harder, set. Each draw
@@ -316,7 +316,7 @@ therefore sets aside 497 pictures (stratified by digit) that no method may ask a
 from the other 1,300, and every number in this section is accuracy on those 497. The random
 baseline uses the same draw, the same 10 starting labels and the same scoring set.
 
-### Asking beats random labels on 19 of 20 draws
+### With label spreading, asking beats random labels on 18–19 of 20 draws
 
 <a href="docs/img/t5_curve.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t5_curve.png"><img src="docs/img/t5_curve.gif" alt="Mean accuracy on the 497 against labels used, 10 to 50. Label spreading: all three asked-for strategies rise from 56.9% at 10 labels to 95.5 to 96.2% at 50, random rises to 91.4%. Softmax: margin reaches 86.4%, least confidence 81.6%, random 77.0%, entropy 75.7%"></picture></a>
 
