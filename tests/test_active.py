@@ -57,6 +57,13 @@ def test_random_matches_same_start():
     assert b["picked"][10:] == order[:40].tolist()
 
 
+def test_order_matches_run():
+    pool = data.split(3, Y)[1]
+    seq = active.order(3, pool)
+    assert sorted(seq.tolist()) == pool.tolist()
+    assert active.run(3, "random", X=X, y=Y)["picked"] == seq[:50].tolist()
+
+
 def test_missing_digits_at_start():
     seed = next(s for s in range(50)
                 if active.run(s, "random", budget=10, X=X, y=Y)["digits_seen"][0] < 10)

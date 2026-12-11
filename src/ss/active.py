@@ -40,6 +40,15 @@ def query(P, candidates, strategy, batch):
     return c[np.argsort(-u, kind="stable")[:batch]]
 
 
+def order(seed, pool, start=10):
+    """The seeded random label order over the pool: start pictures (seed + 1000), sorted, then
+    the rest in one seed + 2000 permutation. Its first n are the random labels at n."""
+    start_idx = np.sort(np.random.default_rng(seed + 1000).choice(pool, start, replace=False))
+    rest = np.setdiff1d(pool, start_idx)
+    perm = np.random.default_rng(seed + 2000).permutation(len(rest))
+    return np.concatenate([start_idx, rest[perm]])
+
+
 def run(seed, strategy="entropy", picker="spreading", start=10, batch=5, budget=50, X=None,
         y=None, S=None, split=None):
     """One draw: start random labels from the pool, then ask batch at a time until budget.
@@ -51,9 +60,8 @@ def run(seed, strategy="entropy", picker="spreading", start=10, batch=5, budget=
         X, y = data.load()
     y = np.asarray(y)
     score, pool = split if split is not None else data.split(seed, y)
-    start_idx = np.sort(np.random.default_rng(seed + 1000).choice(pool, start, replace=False))
-    rest = np.setdiff1d(pool, start_idx)
-    order = rest[np.random.default_rng(seed + 2000).permutation(len(rest))]
+    seq = order(seed, pool, start)
+    start_idx = seq[:start]
     if picker == "spreading" and S is None:
         S = graph.normalised(graph.rbf(X, 20.0))
     picked = start_idx.tolist()
@@ -78,7 +86,7 @@ def run(seed, strategy="entropy", picker="spreading", start=10, batch=5, budget=
             break
         k = min(batch, budget - len(picked))
         if strategy == "random":
-            new = order[len(picked) - start: len(picked) - start + k]
+            new = seq[len(picked): len(picked) + k]
         else:
             new = query(P, np.setdiff1d(pool, lab), strategy, k)
         picked += new.tolist()
