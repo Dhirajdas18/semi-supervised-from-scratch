@@ -110,8 +110,9 @@ def test_topic6_writes_outputs(tmp_path):
         b = v["by_labels"]
         assert all(lo <= mu <= hi for lo, mu, hi in zip(b["min"], b["mean"], b["max"], strict=True))
         if m != "softmax":
-            assert 0 <= v["gain_at_50"]["wins"] <= 2
+            assert 0 <= v["gain_at_50"]["wins"] <= 2 and len(v["wins_by_labels"]) == 2
     assert len(d["equal"]["per_seed"]) == 2 and 0 < d["ceiling"] < 1
+    assert d["active_vs_random"]["wins_by_labels"][0] == 0  # same 10 start labels: a tie
     # random labels + spreading at 50 = topic 5's random baseline on the same draw
     X, y = data.load()
     for s in range(2):

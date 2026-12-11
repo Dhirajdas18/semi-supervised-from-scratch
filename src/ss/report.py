@@ -982,9 +982,13 @@ def topic6(out: Path = Path("docs"), animate: bool = True, seeds=data.SEEDS,
         if m != "softmax":
             g = arr - np.array(per["softmax"])
             d["gain_by_labels"] = [float(v) for v in g.mean(axis=0)]
+            d["wins_by_labels"] = [int(v) for v in (g > 0).sum(axis=0)]
             d["gain_at_50"] = {**_stats(g[:, i50]), "per_seed": g[:, i50].tolist(),
                                "wins": int((g[:, i50] > 0).sum())}
         result["methods"][m] = d
+    g = np.array(per["active"]) - np.array(per["spreading"])  # same draw, same start labels
+    result["active_vs_random"] = {"gain_by_labels": [float(v) for v in g.mean(axis=0)],
+                                  "wins_by_labels": [int(v) for v in (g > 0).sum(axis=0)]}
     targets = [r[i50] for r in per["active"]]
     eq = [evaluate.equal_labels(labels, r, t) for r, t in zip(per["spreading"], targets,
                                                                 strict=True)]
