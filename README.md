@@ -7,15 +7,15 @@ scikit-learn on the same data.
 
 **Live lab:** [dhirajdas18.github.io/semi-supervised-from-scratch](https://dhirajdas18.github.io/semi-supervised-from-scratch/):
 label digits on a map of all 1,797 and watch the model's guesses for the rest change, or pick
-self-training (see which pseudo-labels go wrong) or label propagation (see labels spread to
-neighbouring pictures).
+self-training (see which pseudo-labels go wrong), label propagation or label spreading (see labels
+spread to neighbouring pictures).
 
 ## Features
 
 - [x] Softmax regression: log loss with an L2 penalty, gradient, Hessian, Newton's method; equal to scikit-learn's `LogisticRegression` to 1e-11
 - [x] Self-training: pseudo-labels by confidence threshold or top-k, and the wrong ones that stick; same pseudo-labels as scikit-learn's `SelfTrainingClassifier` on 40 of 40 runs
 - [x] Label propagation: an affinity graph (RBF or nearest neighbours) with labels clamped; same answers as scikit-learn's `LabelPropagation` on 40 of 40 runs
-- [ ] Label spreading: a normalised graph with soft clamping
+- [x] Label spreading: a normalised graph with soft clamping; same answers as scikit-learn's `LabelSpreading` on 40 of 40 runs
 - [ ] Active learning: ask for the label the model is least sure about (least confidence, margin, entropy)
 - [ ] Putting it together: accuracy against number of labels for every method
 
@@ -223,6 +223,71 @@ by picture index; scikit-learn's search breaks them its own way, so its nearest-
 differs on some of those 46 rows. The exact check therefore feeds our graph to scikit-learn;
 scikit-learn's own `kernel="knn"` scores within 0.28 points of ours on average.
 
+### Label spreading: soft clamping on a normalised graph
+
+Same two graphs as label propagation, with two changes taken from scikit-learn's
+`LabelSpreading`, settings fixed in advance at its defaults (α = 0.2, at most 30 rounds):
+
+- **Normalised on both sides.** Links to self are dropped ($W_{ii} = 0$), $d_j$ counts how many
+  pictures link to $j$, and $S_{ij} = W_{ij} / \sqrt{d_i d_j}$.
+- **Soft clamping.** Labelled pictures are not reset. Every picture, labelled or not, keeps a
+  share α of what flows in from its neighbours and gets $1 - \alpha$ of its given label back:
+
+$$F \leftarrow \alpha\, S F + (1 - \alpha)\, Y$$
+
+$Y$ holds the one-hot rows of the 50 labels and zero rows for the rest. A given label can now be
+overruled if its neighbours all disagree. The rounds head for
+
+$$F^\ast = (1 - \alpha)(I - \alpha S)^{-1} Y$$
+
+which is always solvable here: $S$ has no eigenvalue above 1 in size, and α < 1.
+
+### Spreading beats the floor on all 20 draws, and RBF propagation on all 20
+
+<a href="docs/img/t4_gain.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t4_gain.png"><img src="docs/img/t4_gain.gif" alt="Accuracy differences on the same draw for 20 draws. Spreading minus the floor: 7 nearest neighbours mean plus 11.5 points, 20 of 20 above zero; RBF gamma 20 mean plus 14.3, 20 of 20. Spreading minus propagation: 7 nearest neighbours mean minus 0.5, 12 of 20 above zero, from minus 8.6 to plus 8.1; RBF gamma 20 mean plus 9.8, 20 of 20, from plus 5.0 to plus 14.5"></picture></a>
+
+| Graph | Spreading on the 1,747 | vs floor (same draw) | vs propagation (same draw) | Settled before 30 rounds |
+|---|---|---|---|---|
+| none (floor) | 78.5% | | | |
+| 7 nearest neighbours | 90.0% (82.5–93.5%) | +11.5 points (+5.4 to +19.5), 20 of 20 | −0.5 points (−8.6 to +8.1), 12 of 20 | 20 of 20, in 6 rounds |
+| RBF, γ = 20 | 92.8% (84.8–96.2%) | +14.3 points (+8.2 to +24.4), 20 of 20 | +9.8 points (+5.0 to +14.5), 20 of 20 | 20 of 20, in 7 rounds |
+
+- **RBF:** propagation's γ = 20 graph put almost all weight on each picture itself (median
+  self-weight 0.999999998). Spreading's graph has no self-links at all, and the same γ now gives
+  the best 50-label result in this repo so far.
+- **Nearest neighbours:** a tie with propagation on average (−0.5 points, ahead on 12 of 20).
+  Spreading stops after 6 rounds; propagation runs to its 1,000-round limit.
+- **Overruled labels:** none. At α = 0.2 a labelled picture keeps 80% of its own label each
+  round, and on no draw did the neighbours outvote it.
+- **Closed form:** 91.4% on the nearest-neighbour graph and 92.9% on RBF, against 90.0% and
+  92.8% after the stop rule. The rounds stop when the total change is below 0.001, slightly short
+  of the limit.
+- 14.9 pictures per draw still have no path to a label on the nearest-neighbour graph, as in
+  propagation.
+
+### Round by round
+
+<a href="docs/img/t4_rounds.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t4_rounds.png"><img src="docs/img/t4_rounds.gif" alt="Mean accuracy against round on a log scale. Spreading on RBF gamma 20 rises from 82.5% at round 1 to 92.8% by round 7; spreading on 7 nearest neighbours rises from 23.5% to 90.0% by round 6. Dotted: propagation on 7 nearest neighbours peaks at 94.3% near round 14 and ends at 90.5%; propagation on RBF stays at 83.0%"></picture></a>
+
+Spreading settles within 7 rounds on every draw. On the nearest-neighbour graph it climbs like
+propagation (23.5% after round 1, 83.0% after round 4) and stops at 90.0%, below propagation's
+94.3% peak at round 14. As in topic 3, that peak can only be found with the hidden labels.
+
+### Other values of α (shown only; not used to pick)
+
+<a href="docs/img/t4_alpha.png"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/t4_alpha.png"><img src="docs/img/t4_alpha.gif" alt="Mean accuracy against alpha. 7 nearest neighbours: 70.9% at 0.01, 87.9% at 0.1, 90.0% at 0.2, 91.4% at 0.5, 91.7% at 0.8, 91.6% at 0.9, 90.2% at 0.99. RBF gamma 20: 90.2%, 92.2%, 92.8%, 93.4%, 93.8%, 94.1%, 94.3%"></picture></a>
+
+Larger α (more trust in the neighbours) scores higher on both graphs: up to 91.7% at α = 0.8 for
+nearest neighbours and 94.3% at α = 0.99 for RBF. Picking α this way would use the hidden labels,
+so the headline stays at 0.2. Very small α leaves the labels almost where they started: 70.9% at
+α = 0.01 on the nearest-neighbour graph.
+
+### Same answers as scikit-learn
+
+On all 40 runs (20 draws × both graphs) the number of rounds and every picture's label equal
+`LabelSpreading`, and the belief rows agree to 3.3e-16. As in topic 3, the nearest-neighbour check
+feeds our graph to scikit-learn because of the 46 tie rows.
+
 ## Quick start
 
 ```bash
@@ -231,6 +296,7 @@ uv run pytest -q     # includes the scikit-learn checks and the browser softmax.
 uv run ss report 1   # rebuilds docs/img and docs/data for topic 1
 uv run ss report 2   # topic 2: self-training (about a minute)
 uv run ss report 3   # topic 3: label propagation (about 3 minutes)
+uv run ss report 4   # topic 4: label spreading (about a minute)
 ```
 
 ```python
@@ -253,6 +319,10 @@ st.transduction_, st.labeled_iter_, st.predict(X)
 from ss.propagation import LabelPropagation
 lp = LabelPropagation(kernel="knn", n_neighbors=7).fit(X, y_partial)
 lp.transduction_, lp.label_distributions_, lp.n_iter_, lp.converged_
+
+from ss.spreading import LabelSpreading
+ls = LabelSpreading(kernel="rbf", alpha=0.2).fit(X, y_partial)
+ls.transduction_, ls.overruled_
 ```
 
 ## Design
@@ -262,15 +332,16 @@ lp.transduction_, lp.label_distributions_, lp.n_iter_, lp.converged_
 | `ss/softmax.py` | Softmax, log loss, gradient, Hessian, and the `Softmax` classifier (Newton, or gradient descent for comparison) |
 | `ss/data.py` | Loads the digits and draws the 50 labelled pictures for a seed |
 | `ss/selftrain.py` | `SelfTraining`: threshold or top-k pseudo-labelling around `Softmax`, with scikit-learn's rules |
-| `ss/graph.py` | RBF and nearest-neighbour graphs, the row-normalised transition matrix, and which pictures have no path to a label |
+| `ss/graph.py` | RBF and nearest-neighbour graphs, the row-normalised transition matrix, the symmetrically normalised graph for spreading, and which pictures have no path to a label |
 | `ss/propagation.py` | `LabelPropagation` with hard clamping (scikit-learn's rules) and its closed form |
-| `ss/evaluate.py` | Floor, ceiling, stratified folds, choosing α by cross-validation on the labelled pictures only, and self-training and label propagation scored against the floor on the same draw |
+| `ss/spreading.py` | `LabelSpreading` with soft clamping (scikit-learn's rules) and its closed form |
+| `ss/evaluate.py` | Floor, ceiling, stratified folds, choosing α by cross-validation on the labelled pictures only, and self-training, label propagation and label spreading scored against the floor on the same draw |
 | `ss/report.py`, `ss/cli.py` | `ss report <topic>`: charts and the numbers behind them in `docs/data/` |
-| `site/softmax.js`, `site/selftrain.js`, `site/propagation.js` | The same Newton fit, self-training and label propagation in JavaScript for the live lab (the last two run in a Web Worker), tested against the Python models through Node |
+| `site/softmax.js`, `site/selftrain.js`, `site/propagation.js` | The same Newton fit, self-training, label propagation and label spreading in JavaScript for the live lab (the last three run in a Web Worker), tested against the Python models through Node |
 
 - **NumPy only in model code.** scikit-learn is installed only to load the digits, and is used
   otherwise in answer-key tests and comparison dots in charts.
-- **The lab propagates on the nearest-neighbour graph only.** 7 links per picture instead of
+- **The lab propagates and spreads on the nearest-neighbour graph only.** 7 links per picture instead of
   1,797 keeps each round fast in the browser; the choice is about cost, not score.
 - **The lab's map is for display only.** It is a 2-D principal-component projection; every model
   works on the 64 pixels.
