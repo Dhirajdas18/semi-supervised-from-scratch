@@ -71,3 +71,51 @@ export function propagate(neighbours, k, y, { maxIter = 1000, tol = 1e-3 } = {})
   }
   return { transduction, nIter, converged };
 }
+
+// Label spreading on the same graph, as in ss.spreading (scikit-learn's LabelSpreading): links to
+// self dropped, each link i -> j weighted 1 / sqrt(d_i d_j) where d counts how many other pictures
+// list a picture (0 becomes 1). Each round: F = alpha * (weighted sum of neighbours' rows) +
+// (1 - alpha) * given label. Labelled pictures are not reset, so the neighbours can overrule one.
+export function spread(neighbours, k, y, { alpha = 0.2, maxIter = 30, tol = 1e-3 } = {}) {
+  const n = y.length;
+  const classes = [...new Set(y.filter((v) => v !== -1))].sort((a, b) => a - b);
+  const C = classes.length;
+  const deg = new Float64Array(n);
+  for (let i = 0; i < n; i++) for (let m = 1; m < k; m++) deg[neighbours[i * k + m]] += 1;
+  const s = deg.map((d) => 1 / Math.sqrt(d === 0 ? 1 : d));
+  let F = new Float64Array(n * C);
+  y.forEach((v, i) => {
+    if (v !== -1) F[i * C + classes.indexOf(v)] = 1;
+  });
+  const given = F.map((v) => (1 - alpha) * v);
+  let prev = new Float64Array(n * C);
+  let nIter = maxIter;
+  let converged = false;
+  for (let it = 0; it < maxIter; it++) {
+    let diff = 0;
+    for (let q = 0; q < F.length; q++) diff += Math.abs(F[q] - prev[q]);
+    if (diff < tol) {
+      nIter = it;
+      converged = true;
+      break;
+    }
+    prev = F;
+    F = given.slice();
+    for (let i = 0; i < n; i++) {
+      for (let m = 1; m < k; m++) { // m = 0 is the picture itself: no self-link
+        const j = neighbours[i * k + m];
+        const w = alpha * s[i] * s[j];
+        for (let c = 0; c < C; c++) F[i * C + c] += w * prev[j * C + c];
+      }
+    }
+  }
+  const transduction = new Int32Array(n);
+  let overruled = 0;
+  for (let i = 0; i < n; i++) {
+    let best = 0;
+    for (let c = 1; c < C; c++) if (F[i * C + c] > F[i * C + best]) best = c;
+    transduction[i] = classes[best];
+    if (y[i] !== -1 && transduction[i] !== y[i]) overruled++;
+  }
+  return { transduction, nIter, converged, overruled };
+}

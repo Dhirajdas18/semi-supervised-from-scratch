@@ -48,3 +48,36 @@ console.log(JSON.stringify({{ nb: [...nb], runs: d.ys.map((y) => {{
         assert lp.stop_margin_ > 1e-9
         assert r["nIter"] == lp.n_iter_ and r["converged"] == lp.converged_
         assert r["transduction"] == lp.transduction_.tolist()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_spreadjs_matches_python(tmp_path):
+    from ss.spreading import LabelSpreading
+
+    X, y = data.load()
+    partials = []
+    for s in (0, 1, 2):
+        p = np.full(len(y), -1)
+        p[data.draw(s)] = y[data.draw(s)]
+        partials.append(p)
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps({"X": X.tolist(), "ys": [p.tolist() for p in partials]}))
+    script = f"""
+import {{ readFileSync }} from "node:fs";
+import {{ knnGraph, spread }} from {json.dumps(PROPAGATION_JS.as_uri())};
+const d = JSON.parse(readFileSync({json.dumps(str(path))}, "utf8"));
+const nb = knnGraph(d.X, 7);
+console.log(JSON.stringify(d.ys.map((y) => {{
+  const r = spread(nb, 7, y, {{ alpha: 0.2, maxIter: 30, tol: 1e-3 }});
+  return {{ transduction: [...r.transduction], nIter: r.nIter, converged: r.converged,
+           overruled: r.overruled }};
+}})));
+"""
+    res = subprocess.run(["node", "--input-type=module", "-"], input=script,
+                         capture_output=True, text=True, check=True)
+    for p, r in zip(partials, json.loads(res.stdout), strict=True):
+        ls = LabelSpreading(kernel="knn").fit(X, p)
+        assert ls.stop_margin_ > 1e-9
+        assert r["nIter"] == ls.n_iter_ and r["converged"] == ls.converged_
+        assert r["transduction"] == ls.transduction_.tolist()
+        assert r["overruled"] == ls.overruled_

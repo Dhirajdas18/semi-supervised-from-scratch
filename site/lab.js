@@ -18,7 +18,7 @@ let focus = null; // picture shown in the side panel
 let cursor = null; // keyboard cursor in canvas pixels
 let size = { w: 0, h: 0 };
 const models = document.getElementById("models");
-const chosen = () => models.querySelector("input:checked").value; // softmax, selftrain or propagation
+const chosen = () => models.querySelector("input:checked").value; // softmax, selftrain, propagation or spreading
 let worker = null;
 let busy = false; // a self-training or propagation job is running
 function startWorker() {
@@ -152,11 +152,13 @@ function refit() {
       worker.onmessage = ({ data: r }) => {
         if (r.seq !== seq) return;
         busy = false;
-        if (chosen() === "propagation") {
+        if (chosen() === "propagation" || chosen() === "spreading") {
           guess = r.transduction;
           const acc = rest.filter((i) => guess[i] === data.y[i]).length / rest.length;
           const when = r.converged ? `settled after ${r.nIter} round${r.nIter === 1 ? "" : "s"}` : `stopped at the ${r.nIter.toLocaleString()}-round limit`;
-          readout.textContent = `${idx.length} labelled. Label propagation ${when}. Accuracy on the other ${rest.length.toLocaleString()}: ${pct(acc)} vs ${pct(plain)} with softmax alone.`;
+          const name = chosen() === "propagation" ? "Label propagation" : "Label spreading";
+          const over = r.overruled ? ` It overruled ${r.overruled} of your labels.` : "";
+          readout.textContent = `${idx.length} labelled. ${name} ${when}. Accuracy on the other ${rest.length.toLocaleString()}: ${pct(acc)} vs ${pct(plain)} with softmax alone.${over}`;
           show(focus);
           return;
         }

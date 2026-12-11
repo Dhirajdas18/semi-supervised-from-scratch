@@ -53,6 +53,7 @@
         <label><input type="radio" name="model" value="softmax" checked> Softmax only: learn from the labelled pictures alone</label>
         <label><input type="radio" name="model" value="selftrain"> Self-training: label the pictures the model is more than 75% sure of, refit, repeat (up to 10 rounds)</label>
         <label><input type="radio" name="model" value="propagation"> Label propagation (7 neighbours): each picture takes the average guess of its 7 nearest pictures, round after round, labels held fixed</label>
+        <label><input type="radio" name="model" value="spreading"> Label spreading (7 neighbours): like propagation, but each round keeps 80% of the given labels and takes 20% from the neighbours, so your labels can be overruled</label>
       </fieldset>
     </div>
 
